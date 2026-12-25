@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { FACE_NET_PROFILES } from '../../data/profiles';
+import {
+  applyMove,
+  applyMoves,
+  areOuterPiecesSolved,
+  createSolvedState,
+  generateScramble,
+  getCenterOffsets,
+  isSupercubeSolved,
+  parseAlg,
+} from '../cubeEngine';
+import { solveCenterOffsets } from '../centerSolver';
+import { solveChemicube } from '../kociembaSolver';
+import { validateCubeState } from '../validator';
+import { FACE_KEYS, FaceKey, QuarterTurn } from '../types';
+
+describe('Chemicube supercube engine & solver', () => {
+  it('verifies elementary center-twist algorithms leave outer cubies solved', () => {
+    const solved = createSolvedState(FACE_NET_PROFILES['tiktok-physical']);
+
+    // 1. (R L U2 R' L' U)2 rotates ONLY U by 180°
+    const s180 = applyMoves(solved, parseAlg("R L U2 R' L' U R L U2 R' L' U"));
+    expect(areOuterPiecesSolved(s180, solved)).toBe(true);
+    expect(getCenterOffsets(s180, solved)).toEqual({
+      U: 2, R: 0, F: 0, D: 0, L: 0, B: 0,
+    });
+
+    // 2. M E M' U M E' M' U' rotates ONLY L CW (+1) and U CCW (+3)
+    const sAdj = applyMoves(solved, parseAlg("M E M' U M E' M' U'"));
+    expect(areOuterPiecesSolved(sAdj, solved)).toBe(true);
+    expect(getCenterOffsets(sAdj, solved)).toEqual({
+      U: 3, R: 0, F: 0, D: 0, L: 1, B: 0,
+    });
+
+    // 3. M E M' U2 M E' M' U2 rotates ONLY L 180° and U 180°
+    const sAdj180 = applyMoves(solved, parseAlg("M E M' U2 M E' M' U2"));
+    expect(areOuterPiecesSolved(sAdj180, solved)).toBe(true);
+    expect(getCenterOffsets(sAdj180, solved)).toEqual({
+      U: 2, R: 0, F: 0, D: 0, L: 2, B: 0,
+    });
+  });
+
+  it('solves ALL 2,048 reachable supercube center-twist vectors accurately', () => {
+    const solved = createSolvedState(FACE_NET_PROFILES['aliexpress-render']);
+    let checked = 0;
+
+    for (let code = 0; code < 4096; code++) {
+      const vec: Record<FaceKey, QuarterTurn> = {
+        U: (code & 3) as QuarterTurn,
+        R: ((code >> 2) & 3) as QuarterTurn,
+        F: ((code >> 4) & 3) as QuarterTurn,
+        D: ((code >> 6) & 3) as QuarterTurn,
+        L: ((code >> 8) & 3) as QuarterTurn,
+        B: ((code >> 10) & 3) as QuarterTurn,
+      };
+      const sum = FACE_KEYS.reduce((a, f) => a + vec[f], 0);
+      if (sum % 2 !== 0) continue;
+
+      const twisted = createSolvedState(FACE_NET_PROFILES['aliexpress-render']);
+      for (const f of FACE_KEYS) {
+        twisted.stickers[f][4].rot = ((twisted.stickers[f][4].rot + vec[f]) % 4) as QuarterTurn;
+      }
+
+      const fix = solveCenterOffsets(vec);
+      const after = applyMoves(twisted, fix);
+      expect(isSupercubeSolved(after, solved)).toBe(true);
+      checked++;
+    }
+
+    expect(checked).toBe(2048);
+  });
+
+  it('catches impossible single 90° center twist parity error', () => {
+    const solved = createSolvedState(FACE_NET_PROFILES['tiktok-physical']);
+    const bad = createSolvedState(FACE_NET_PROFILES['tiktok-physical']);
+    bad.stickers.F[4].rot = ((bad.stickers.F[4].rot + 1) % 4) as QuarterTurn;
+
+    const report = validateCubeState(bad, solved);
+    expect(report.valid).toBe(false);
+    expect(report.centerParityOk).toBe(false);
+    expect(report.issues.some((i) => i.code === 'CENTER_PARITY')).toBe(true);
+  });
+
+  it('passes validation and solves 30 random scrambles on both TikTok and AliExpress nets', () => {
+    for (const netId of ['tiktok-physical', 'aliexpress-render'] as const) {
+      const solved = createSolvedState(FACE_NET_PROFILES[netId]);
+      for (let i = 0; i < 15; i++) {
+        const scramble = generateScramble(20, 1000 + i * 37 + (netId === 'tiktok-physical' ? 0 : 9999));
+        const scrambled = applyMoves(solved, scramble);
+
+        const report = validateCubeState(scrambled, solved);
+        expect(report.valid).toBe(true);
+        expect(report.issues.filter((x) => x.severity === 'warning').length).toBe(0);
+
+        const mode = i % 2 === 0 ? 'optimal' : 'beginner';
+        const res = solveChemicube(scrambled, solved, mode);
+        const afterStage1 = applyMoves(scrambled, res.stage1Moves);
+        expect(areOuterPiecesSolved(afterStage1, solved)).toBe(true);
+
+        const finalState = applyMoves(scrambled, res.moves);
+        expect(isSupercubeSolved(finalState, solved)).toBe(true);
+      }
+    }
+  });
+
+  it('move inverses cancel back to solved state including center rotations', () => {
+    const solved = createSolvedState(FACE_NET_PROFILES['tiktok-physical']);
+    for (const base of ['U', 'R', 'F', 'D', 'L', 'B', 'M', 'E', 'S'] as const) {
+      const s1 = applyMove(solved, base);
+      const s2 = applyMove(s1, `${base}'`);
+      expect(isSupercubeSolved(s2, solved)).toBe(true);
+
+      const s4 = applyMoves(solved, [base, base, base, base]);
+      expect(isSupercubeSolved(s4, solved)).toBe(true);
+    }
+  });
+});
