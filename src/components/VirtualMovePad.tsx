@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Compass,
   Hand,
   Keyboard,
+  LocateFixed,
   Redo2,
   RotateCw,
   Sparkles,
@@ -11,7 +13,13 @@ import {
   Undo2,
   Wand2,
 } from 'lucide-react';
-import { ELEMENT_BY_ID } from '../data/elements';
+import {
+  CENTER_ELEMENT_BY_FACE,
+  ELEMENT_BY_ID,
+  FACE_ACCENT_COLOR,
+  FACE_LABEL,
+  FACE_ORDER,
+} from '../data/elements';
 import { EDITION_BY_ID } from '../data/profiles';
 import { getCenterOffsets, isSupercubeSolved } from '../engine/cubeEngine';
 import { BaseMove, FACE_KEYS, FaceKey } from '../engine/types';
@@ -19,7 +27,7 @@ import { useCubeStore } from '../store/useCubeStore';
 
 const FACE_MOVES: { base: FaceKey; label: string }[] = [
   { base: 'U', label: 'Top' },
-  { base: 'D', label: 'Bottom' },
+  { base: 'D', label: 'Base (D)' },
   { base: 'F', label: 'Front' },
   { base: 'B', label: 'Back' },
   { base: 'L', label: 'Left' },
@@ -46,7 +54,7 @@ export function VirtualMovePadPanel() {
   const displayState = useCubeStore((s) => s.displayState);
   const solvedState = useCubeStore((s) => s.solvedState);
   const editionId = useCubeStore((s) => s.editionId);
-  const queueManualMove = useCubeStore((s) => s.queueManualMove);
+  const queueLogicalPlayMove = useCubeStore((s) => s.queueLogicalPlayMove);
   const undoManualMove = useCubeStore((s) => s.undoManualMove);
   const redoManualMove = useCubeStore((s) => s.redoManualMove);
   const clearManualHistory = useCubeStore((s) => s.clearManualHistory);
@@ -59,6 +67,10 @@ export function VirtualMovePadPanel() {
   const resetTimer = useCubeStore((s) => s.resetTimer);
   const dragTurnEnabled = useCubeStore((s) => s.dragTurnEnabled);
   const setDragTurnEnabled = useCubeStore((s) => s.setDragTurnEnabled);
+  const playBaseFace = useCubeStore((s) => s.playBaseFace);
+  const setPlayBaseFace = useCubeStore((s) => s.setPlayBaseFace);
+  const orientationFrame = useCubeStore((s) => s.orientationFrame);
+  const recenterPlayCamera = useCubeStore((s) => s.recenterPlayCamera);
   const solveFromPlay = useCubeStore((s) => s.solveFromPlay);
   const pendingAnimation = useCubeStore((s) => s.pendingAnimation);
   const manualQueue = useCubeStore((s) => s.manualQueue);
@@ -90,7 +102,7 @@ export function VirtualMovePadPanel() {
   const busy = !!pendingAnimation || manualQueue.length > 0;
 
   return (
-    <aside className="w-[330px] xl:w-[360px] shrink-0 border-l border-lab-border bg-[#0f1623]/94 flex flex-col gap-3 p-3.5 overflow-y-auto z-20">
+    <aside className="w-[335px] xl:w-[368px] shrink-0 border-l border-lab-border bg-[#0f1623]/94 flex flex-col gap-3 p-3.5 overflow-y-auto z-20">
       {/* Status & Timer Card */}
       <div
         className={`rounded-2xl p-3.5 border transition ${
@@ -122,7 +134,9 @@ export function VirtualMovePadPanel() {
               {completelySolved ? (
                 <span className="text-emerald-400 ml-2">● Solved (0° centers)</span>
               ) : (
-                <span className="text-amber-300 ml-2">● {misalignedCount} center{misalignedCount === 1 ? '' : 's'} off</span>
+                <span className="text-amber-300 ml-2">
+                  ● {misalignedCount} center{misalignedCount === 1 ? '' : 's'} off
+                </span>
               )}
             </div>
           </div>
@@ -135,7 +149,6 @@ export function VirtualMovePadPanel() {
           )}
         </div>
 
-        {/* Solve from current state CTA */}
         <button
           onClick={() => solveFromPlay()}
           disabled={busy || completelySolved}
@@ -144,6 +157,73 @@ export function VirtualMovePadPanel() {
           <Wand2 className="w-3.5 h-3.5" />
           Solve Current State
         </button>
+      </div>
+
+      {/* CFOP Base / Camera-Relative Orientation Selector */}
+      <div className="rounded-2xl p-3 bg-lab-panel border border-lab-border flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-semibold tracking-[0.12em] uppercase text-cyan-300 flex items-center gap-1.5">
+            <Compass className="w-3.5 h-3.5" />
+            Base / Orientation (D Face)
+          </span>
+          {playBaseFace && (
+            <button
+              onClick={() => recenterPlayCamera()}
+              className="flex items-center gap-1 text-[10px] font-mono text-slate-300 hover:text-cyan-300 transition"
+              title="Re-center camera over the selected base's opposite U face"
+            >
+              <LocateFixed className="w-3 h-3" />
+              View
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-4 gap-1">
+          <button
+            onClick={() => setPlayBaseFace(null, true)}
+            className={`py-1.5 px-1.5 rounded-lg border text-[10px] font-medium transition ${
+              playBaseFace === null
+                ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-semibold'
+                : 'bg-lab-bg text-slate-300 border-lab-border hover:border-slate-500'
+            }`}
+          >
+            Fixed
+          </button>
+          {FACE_ORDER.map((fid) => {
+            const center = CENTER_ELEMENT_BY_FACE[fid];
+            const active = playBaseFace === fid;
+            return (
+              <button
+                key={fid}
+                onClick={() => setPlayBaseFace(fid, true)}
+                className={`py-1.5 px-1.5 rounded-lg border text-[10px] font-medium flex items-center justify-center gap-1 transition ${
+                  active
+                    ? 'bg-cyan-500/20 text-white border-cyan-300 ring-1 ring-cyan-400/50'
+                    : 'bg-lab-bg text-slate-300 border-lab-border hover:border-slate-500'
+                }`}
+                title={`Solve with ${FACE_LABEL[fid]} (${center.symbol}) on bottom (D). F/L/R/B follow your camera!`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: FACE_ACCENT_COLOR[fid] }}
+                />
+                <span>{center.symbol}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <p className="text-[10px] text-slate-400 leading-snug">
+          {playBaseFace ? (
+            <>
+              <span className="text-slate-200 font-medium">{FACE_LABEL[playBaseFace]}</span> locked on{' '}
+              <span className="font-mono text-cyan-300">D</span> ·{' '}
+              <span className="font-mono text-cyan-300">F / L / R / B</span> follow whichever side faces your screen!
+            </>
+          ) : (
+            'Fixed world axes (default). Pick a base face above for camera-relative CFOP solving.'
+          )}
+        </p>
       </div>
 
       {/* Controls: Drag toggle + Undo / Redo */}
@@ -180,28 +260,28 @@ export function VirtualMovePadPanel() {
         </button>
       </div>
 
-      {/* Face Move Pad */}
+      {/* Face Move Pad (dynamically reflects selected base + camera!) */}
       <div className="rounded-2xl p-3 bg-lab-panel border border-lab-border flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-semibold tracking-[0.12em] uppercase text-slate-400">
-            Face Turns
+            Face Turns {playBaseFace ? '· Camera-Relative' : ''}
           </span>
           <span className="text-[10px] text-slate-500 font-mono">CW · CCW · 180°</span>
         </div>
 
         <div className="flex flex-col gap-1.5">
           {FACE_MOVES.map(({ base, label }) => {
-            const centerEl = ELEMENT_BY_ID[displayState.stickers[base][4].elementId];
+            const worldFace = playBaseFace ? orientationFrame[base] : base;
+            const centerEl = ELEMENT_BY_ID[displayState.stickers[worldFace][4].elementId];
             const pal = edition.palettes[centerEl.faceId];
-            const off = offsets[base];
+            const off = offsets[worldFace];
 
             return (
               <div
                 key={base}
                 className="flex items-center gap-1.5 p-1 rounded-xl bg-lab-bg/70 border border-lab-border/70"
               >
-                {/* Face badge anchored to center element */}
-                <div className="flex items-center gap-2 min-w-[92px] pl-1">
+                <div className="flex items-center gap-2 min-w-[98px] pl-1">
                   <span
                     className="w-6 h-6 rounded-md border flex items-center justify-center text-[11px] font-bold shrink-0"
                     style={{
@@ -217,17 +297,20 @@ export function VirtualMovePadPanel() {
                   </span>
                   <div className="leading-tight">
                     <div className="text-[11px] font-semibold text-slate-200">{label}</div>
-                    <div className={`text-[9px] font-mono ${off === 0 ? 'text-emerald-400/80' : 'text-amber-300'}`}>
+                    <div
+                      className={`text-[9px] font-mono ${
+                        off === 0 ? 'text-emerald-400/80' : 'text-amber-300'
+                      }`}
+                    >
                       {off * 90}°
                     </div>
                   </div>
                 </div>
 
-                {/* CW / CCW / 180 buttons */}
                 <div className="flex-1 grid grid-cols-3 gap-1">
-                  <MoveButton label={base} onClick={() => queueManualMove(base)} />
-                  <MoveButton label={`${base}'`} onClick={() => queueManualMove(`${base}'`)} subtle />
-                  <MoveButton label={`${base}2`} onClick={() => queueManualMove(`${base}2`)} accent />
+                  <MoveButton label={base} onClick={() => queueLogicalPlayMove(base)} />
+                  <MoveButton label={`${base}'`} onClick={() => queueLogicalPlayMove(`${base}'`)} subtle />
+                  <MoveButton label={`${base}2`} onClick={() => queueLogicalPlayMove(`${base}2`)} accent />
                 </div>
               </div>
             );
@@ -235,7 +318,7 @@ export function VirtualMovePadPanel() {
         </div>
       </div>
 
-      {/* Slice Moves (great for center-alignment practice!) */}
+      {/* Slice Moves */}
       <div className="rounded-2xl p-3 bg-lab-panel border border-lab-border flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-semibold tracking-[0.12em] uppercase text-amber-300/90 flex items-center gap-1">
@@ -251,39 +334,41 @@ export function VirtualMovePadPanel() {
               key={base}
               className="flex items-center gap-1.5 p-1 rounded-xl bg-lab-bg/70 border border-amber-500/20"
             >
-              <div className="min-w-[92px] pl-1.5 leading-tight">
+              <div className="min-w-[98px] pl-1.5 leading-tight">
                 <div className="text-[11px] font-semibold text-slate-200">{label}</div>
                 <div className="text-[9px] font-mono text-amber-300/75">{follows}</div>
               </div>
               <div className="flex-1 grid grid-cols-3 gap-1">
-                <MoveButton label={base} onClick={() => queueManualMove(base)} amber />
-                <MoveButton label={`${base}'`} onClick={() => queueManualMove(`${base}'`)} amber subtle />
-                <MoveButton label={`${base}2`} onClick={() => queueManualMove(`${base}2`)} amber />
+                <MoveButton label={base} onClick={() => queueLogicalPlayMove(base)} amber />
+                <MoveButton label={`${base}'`} onClick={() => queueLogicalPlayMove(`${base}'`)} amber subtle />
+                <MoveButton label={`${base}2`} onClick={() => queueLogicalPlayMove(`${base}2`)} amber />
               </div>
             </div>
           ))}
         </div>
 
-        {/* One-click famous Chemicube center commutators */}
+        {/* One-click famous Chemicube center commutators (camera-relative!) */}
         <div className="pt-1.5 border-t border-lab-border/70 flex flex-wrap gap-1.5">
           <button
             onClick={() => {
-              ["M", "E", "M'", "U", "M", "E'", "M'", "U'"].forEach((m) => queueManualMove(m));
+              ['M', 'E', "M'", 'U', 'M', "E'", "M'", "U'"].forEach((m) =>
+                queueLogicalPlayMove(m)
+              );
             }}
             className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-[10px] font-mono text-amber-200 flex items-center justify-center gap-1 transition"
-            title="Run pure 8-move adjacent commutator: L CW, U CCW"
+            title="Run pure 8-move adjacent commutator: L CW, U CCW (in current view frame)"
           >
             <Sparkles className="w-3 h-3" />
             L CW · U CCW
           </button>
           <button
             onClick={() => {
-              ["R", "L", "U2", "R'", "L'", "U", "R", "L", "U2", "R'", "L'", "U"].forEach((m) =>
-                queueManualMove(m)
+              ['R', 'L', 'U2', "R'", "L'", 'U', 'R', 'L', 'U2', "R'", "L'", 'U'].forEach((m) =>
+                queueLogicalPlayMove(m)
               );
             }}
             className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-[10px] font-mono text-amber-200 flex items-center justify-center gap-1 transition"
-            title="Run pure 12-move single center 180° twist on U"
+            title="Run pure 12-move single center 180° twist on U (in current view frame)"
           >
             <RotateCw className="w-3 h-3" />
             U 180°
@@ -313,7 +398,15 @@ export function VirtualMovePadPanel() {
           <div className="text-[11px] text-slate-500 flex items-center gap-1.5 py-2">
             <Keyboard className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Press <kbd className="px-1 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[10px] text-slate-300">U R F D L B M E S</kbd> (+ <kbd className="px-1 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[10px] text-slate-300">Shift</kbd> for CCW).
+              Press{' '}
+              <kbd className="px-1 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[10px] text-slate-300">
+                U R F D L B M E S
+              </kbd>{' '}
+              (+{' '}
+              <kbd className="px-1 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[10px] text-slate-300">
+                Shift
+              </kbd>{' '}
+              for CCW).
             </span>
           </div>
         ) : (
@@ -372,7 +465,7 @@ function MoveButton({
 
 /** Compact floating quick-turn strip along the bottom of Free Play viewport */
 export function QuickPlayBar() {
-  const queueManualMove = useCubeStore((s) => s.queueManualMove);
+  const queueLogicalPlayMove = useCubeStore((s) => s.queueLogicalPlayMove);
   const undoManualMove = useCubeStore((s) => s.undoManualMove);
   const redoManualMove = useCubeStore((s) => s.redoManualMove);
   const manualHistory = useCubeStore((s) => s.manualHistory);
@@ -392,7 +485,7 @@ export function QuickPlayBar() {
           return (
             <button
               key={k}
-              onClick={(e) => queueManualMove(e.shiftKey ? `${k}'` : k)}
+              onClick={(e) => queueLogicalPlayMove(e.shiftKey ? `${k}'` : k)}
               title={`${k} CW (Shift+click for ${k}')`}
               className={`w-8 h-8 rounded-lg border font-mono text-xs font-bold active:scale-90 transition ${
                 isSlice

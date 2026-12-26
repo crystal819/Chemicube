@@ -12,6 +12,7 @@ import {
 } from '../cubeEngine';
 import { solveCenterOffsets } from '../centerSolver';
 import { solveChemicube } from '../kociembaSolver';
+import { computeOrientationFrame, mapLogicalMove } from '../orientation';
 import { validateCubeState } from '../validator';
 import { FACE_KEYS, FaceKey, QuarterTurn } from '../types';
 
@@ -114,5 +115,22 @@ describe('Chemicube supercube engine & solver', () => {
       const s4 = applyMoves(solved, [base, base, base, base]);
       expect(isSupercubeSolved(s4, solved)).toBe(true);
     }
+  });
+
+  it('maps camera-relative base orientation moves faithfully (CFOP commutators preserve outer pieces)', () => {
+    const solved = createSolvedState(FACE_NET_PROFILES['tiktok-physical']);
+    // Choose D = 'F' (front face as base), camera looking from +Y and -Z
+    const frame = computeOrientationFrame('F', [0, 3, -5], [0, 0, -1]);
+    expect(frame.D).toBe('F');
+    expect(frame.U).toBe('B');
+
+    // Verify 8-move adjacent commutator mapped into this oriented frame twists ONLY logical L & U centers!
+    const logicalAlg = parseAlg("M E M' U M E' M' U'");
+    const mapped = logicalAlg.map((m) => mapLogicalMove(m, frame));
+    const after = applyMoves(solved, mapped);
+    expect(areOuterPiecesSolved(after, solved)).toBe(true);
+    const offsets = getCenterOffsets(after, solved);
+    expect(offsets[frame.L]).toBe(1);
+    expect(offsets[frame.U]).toBe(3);
   });
 });

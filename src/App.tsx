@@ -9,6 +9,8 @@ import { MiniNetOverlay } from './components/MiniNetOverlay';
 import { InputEditor } from './components/InputEditor';
 import { CalibrationView } from './components/CalibrationView';
 import { ModelsThemesView } from './components/ModelsThemesView';
+import { TutorialView } from './components/TutorialView';
+import { findFaceKeyForElementFace } from './engine/orientation';
 import type { BaseMove, MoveToken } from './engine/types';
 import { useCubeStore } from './store/useCubeStore';
 
@@ -25,9 +27,14 @@ export default function App() {
   const isPlaying = useCubeStore((s) => s.isPlaying);
   const setPlaying = useCubeStore((s) => s.setPlaying);
   const queueManualMove = useCubeStore((s) => s.queueManualMove);
+  const queueLogicalPlayMove = useCubeStore((s) => s.queueLogicalPlayMove);
   const undoManualMove = useCubeStore((s) => s.undoManualMove);
   const redoManualMove = useCubeStore((s) => s.redoManualMove);
   const dragTurnEnabled = useCubeStore((s) => s.dragTurnEnabled);
+  const playBaseFace = useCubeStore((s) => s.playBaseFace);
+  const displayState = useCubeStore((s) => s.displayState);
+  const setOrientationFrame = useCubeStore((s) => s.setOrientationFrame);
+  const cameraRecenterNonce = useCubeStore((s) => s.cameraRecenterNonce);
 
   useEffect(() => {
     initWorker();
@@ -35,10 +42,15 @@ export default function App() {
 
   const handleDirectMove = useCallback(
     (move: MoveToken) => {
+      // Direct 3D drag is already computed in physical world space!
       queueManualMove(move);
     },
     [queueManualMove]
   );
+
+  const playBaseFaceKey = playBaseFace
+    ? findFaceKeyForElementFace(displayState, playBaseFace)
+    : null;
 
   // Keyboard shortcuts for Solve playback vs Free Play virtual cube
   useEffect(() => {
@@ -80,13 +92,13 @@ export default function App() {
         if (!e.ctrlKey && !e.metaKey && !e.altKey && MANUAL_KEY_MAP.has(keyUpper)) {
           e.preventDefault();
           const base = keyUpper as BaseMove;
-          queueManualMove(e.shiftKey ? `${base}'` : base);
+          queueLogicalPlayMove(e.shiftKey ? `${base}'` : base);
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, isPlaying, setPlaying, stepForward, stepBack, queueManualMove, undoManualMove, redoManualMove]);
+  }, [mode, isPlaying, setPlaying, stepForward, stepBack, queueLogicalPlayMove, undoManualMove, redoManualMove]);
 
   const activeStage = solution?.moves[stepIndex]?.stage ?? null;
   const stage2Active = activeStage === 2;
@@ -101,7 +113,6 @@ export default function App() {
         {mode === 'solve' && (
           <>
             <main className="flex-1 relative lab-grid-bg min-w-0 overflow-hidden">
-              {/* Stage indicator badge */}
               {solution && solution.moves.length > 0 && (
                 <div className="absolute top-4 left-4 z-10 pointer-events-none">
                   <div
@@ -125,19 +136,16 @@ export default function App() {
                 </div>
               )}
 
-              {/* Optional 2D Mini-Net floating overlay */}
               {show2DMiniNet && (
                 <div className="absolute top-4 right-4 z-10">
                   <MiniNetOverlay />
                 </div>
               )}
 
-              {/* 3D Viewport */}
               <div className="w-full h-full">
                 <CubeCanvas interactive />
               </div>
 
-              {/* Floating bottom playback dock */}
               <div className="absolute bottom-4 inset-x-4 flex justify-center pointer-events-none z-10">
                 <PlaybackDock />
               </div>
@@ -153,7 +161,12 @@ export default function App() {
               <div className="absolute top-4 left-4 z-10 pointer-events-none">
                 <div className="px-3 py-1 rounded-full border border-cyan-400/40 bg-cyan-500/12 text-[11px] font-medium text-cyan-200 backdrop-blur-md flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                  Free Play · {dragTurnEnabled ? 'Drag any sticker to turn · Drag background to orbit' : 'Use keypad or keyboard (U/R/F/D/L/B/M/E/S)'}
+                  Free Play ·{' '}
+                  {playBaseFace
+                    ? `Base: ${playBaseFace} (D) · Camera-relative F/L/R/B`
+                    : dragTurnEnabled
+                    ? 'Drag any sticker to turn · Drag background to orbit'
+                    : 'Use keypad or keyboard (U/R/F/D/L/B/M/E/S)'}
                 </div>
               </div>
 
@@ -168,6 +181,9 @@ export default function App() {
                   interactive
                   allowDirectDrag={dragTurnEnabled}
                   onDirectMove={handleDirectMove}
+                  orientationBaseFace={playBaseFaceKey}
+                  onOrientationFrameChange={setOrientationFrame}
+                  cameraRecenterNonce={cameraRecenterNonce}
                 />
               </div>
 
@@ -180,6 +196,7 @@ export default function App() {
           </>
         )}
 
+        {mode === 'tutorial' && <TutorialView />}
         {mode === 'input' && <InputEditor />}
         {mode === 'calibrate' && <CalibrationView />}
         {mode === 'models' && <ModelsThemesView />}

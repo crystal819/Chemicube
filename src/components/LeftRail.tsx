@@ -1,9 +1,10 @@
-import { Box, Crosshair, Gamepad2, Palette, PenSquare } from 'lucide-react';
+import { BookOpen, Box, Crosshair, Gamepad2, Palette, PenSquare } from 'lucide-react';
 import { AppMode, useCubeStore } from '../store/useCubeStore';
 
 const NAV_ITEMS: { id: AppMode; label: string; icon: typeof Box }[] = [
   { id: 'solve', label: 'Solve', icon: Box },
   { id: 'play', label: 'Play', icon: Gamepad2 },
+  { id: 'tutorial', label: 'Tutorial', icon: BookOpen },
   { id: 'input', label: 'Input', icon: PenSquare },
   { id: 'calibrate', label: 'Calibrate', icon: Crosshair },
   { id: 'models', label: 'Themes', icon: Palette },

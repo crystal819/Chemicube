@@ -11,10 +11,19 @@ import {
   cloneCubeState,
   createSolvedState,
   generateScramble,
+  invertAlg,
   invertMove,
   isSupercubeSolved,
+  parseAlg,
   parseMove,
 } from '../engine/cubeEngine';
+import {
+  OrientationFrame,
+  WORLD_FRAME,
+  findFaceKeyForElementFace,
+  mapLogicalMove,
+} from '../engine/orientation';
+import type { ElementFaceId } from '../data/elements';
 import type {
   CubeState,
   FaceKey,
@@ -29,7 +38,7 @@ import type {
   SolverWorkerResponse,
 } from '../engine/solverWorker';
 
-export type AppMode = 'solve' | 'play' | 'input' | 'calibrate' | 'models';
+export type AppMode = 'solve' | 'play' | 'tutorial' | 'input' | 'calibrate' | 'models';
 export type RenderEngine = 'procedural' | 'glb';
 
 export interface GlbValidationInfo {
@@ -118,6 +127,13 @@ interface CubeStore {
   manualSolvedBanner: boolean;
   dragTurnEnabled: boolean;
   setDragTurnEnabled: (enabled: boolean) => void;
+  /** Chosen CFOP base (D face) element group in Free Play; null = world U/D */
+  playBaseFace: ElementFaceId | null;
+  setPlayBaseFace: (faceId: ElementFaceId | null, recenter?: boolean) => void;
+  orientationFrame: OrientationFrame;
+  setOrientationFrame: (frame: OrientationFrame) => void;
+  cameraRecenterNonce: number;
+  recenterPlayCamera: () => void;
 
   // Input editor selection
   selectedSlot: { face: FaceKey; index: number };
@@ -152,12 +168,19 @@ interface CubeStore {
   completePendingAnimation: () => void;
   applyManualMove: (move: MoveToken | string) => void;
   queueManualMove: (move: MoveToken | string) => void;
+  queueLogicalPlayMove: (move: MoveToken | string) => void;
   undoManualMove: () => void;
   redoManualMove: () => void;
   clearManualHistory: () => void;
   resetTimer: () => void;
   startPlayFromCurrent: () => void;
   solveFromPlay: () => void;
+  loadTutorialDemo: (opts: {
+    moves: string[];
+    setupInverse?: boolean;
+    centerTwist?: Partial<Record<FaceKey, QuarterTurn>>;
+    goPlay?: boolean;
+  }) => void;
 }
 
 let workerInstance: Worker | null = null;
@@ -402,6 +425,16 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
   manualSolvedBanner: false,
   dragTurnEnabled: true,
   setDragTurnEnabled: (dragTurnEnabled) => set({ dragTurnEnabled }),
+  playBaseFace: null,
+  setPlayBaseFace: (playBaseFace, recenter = true) =>
+    set((s) => ({
+      playBaseFace,
+      cameraRecenterNonce: recenter ? s.cameraRecenterNonce + 1 : s.cameraRecenterNonce,
+    })),
+  orientationFrame: WORLD_FRAME,
+  setOrientationFrame: (orientationFrame) => set({ orientationFrame }),
+  cameraRecenterNonce: 0,
+  recenterPlayCamera: () => set((s) => ({ cameraRecenterNonce: s.cameraRecenterNonce + 1 })),
 
   selectedSlot: { face: 'F', index: 4 },
   setSelectedSlot: (face, index) => set({ selectedSlot: { face, index } }),
@@ -812,6 +845,12 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
     dequeueNextManualAnimation(get, set);
   },
 
+  queueLogicalPlayMove: (move) => {
+    const { playBaseFace, orientationFrame } = get();
+    const mapped = playBaseFace ? mapLogicalMove(move, orientationFrame) : move;
+    get().queueManualMove(mapped);
+  },
+
   undoManualMove: () => {
     const { manualHistory, manualRedoStack, manualQueue, pendingAnimation } = get();
     if (pendingAnimation || manualQueue.length > 0) return;
@@ -886,5 +925,57 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
       displayState: cloneCubeState(snap),
     });
     get().solveCurrent(snap, true);
+  },
+
+  loadTutorialDemo: ({ moves, setupInverse = false, centerTwist, goPlay = false }) => {
+    const { solvedState } = get();
+    let start = cloneCubeState(solvedState);
+
+    if (centerTwist) {
+      for (const [fk, rot] of Object.entries(centerTwist)) {
+        const f = fk as FaceKey;
+        const r = rot ?? 0;
+        start.stickers[f][4].rot = ((start.stickers[f][4].rot + r) % 4) as QuarterTurn;
+      }
+    } else if (setupInverse && moves.length > 0) {
+      const tokens = parseAlg(moves.join(' '), 1);
+      start = applyMoves(start, invertAlg(tokens));
+    }
+
+    const validation = validateCubeState(start, solvedState);
+    set({
+      inputState: cloneCubeState(start),
+      displayState: cloneCubeState(start),
+      validation,
+      solution: null,
+      historyStates: [cloneCubeState(start)],
+      stepIndex: 0,
+      isPlaying: false,
+      pendingAnimation: null,
+      manualQueue: [],
+      manualHistory: [],
+      manualRedoStack: [],
+      manualMoveCount: 0,
+      timerRunning: false,
+      timerStartedAt: null,
+      timerElapsedMs: 0,
+      manualSolvedBanner: false,
+      ...(goPlay ? { mode: 'play' as AppMode } : {}),
+    });
+
+    if (moves.length > 0) {
+      const { playBaseFace } = get();
+      // For tutorial demos, execute in canonical world frame so algorithms always demonstrate faithfully
+      if (goPlay) {
+        if (playBaseFace) {
+          const baseKey = findFaceKeyForElementFace(start, playBaseFace);
+          void baseKey;
+        }
+      } else {
+        for (const m of moves) {
+          get().queueManualMove(m);
+        }
+      }
+    }
   },
 }));

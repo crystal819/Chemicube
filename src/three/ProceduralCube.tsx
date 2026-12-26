@@ -291,9 +291,10 @@ export function ProceduralCube({
     () =>
       new THREE.MeshPhysicalMaterial({
         color: edition.bodyColor,
-        roughness: edition.roughness + 0.08,
-        metalness: 0.08,
-        clearcoat: 0.25,
+        roughness: Math.max(0.42, edition.roughness + 0.24),
+        metalness: 0.04,
+        clearcoat: 0.08,
+        clearcoatRoughness: 0.55,
       }),
     [edition.bodyColor, edition.roughness]
   );
@@ -542,10 +543,11 @@ export function ProceduralCube({
               >
                 <meshPhysicalMaterial
                   map={tex}
-                  roughness={edition.roughness}
-                  metalness={0.04}
-                  clearcoat={edition.clearcoat}
-                  clearcoatRoughness={0.18}
+                  roughness={Math.max(0.48, edition.roughness + 0.22)}
+                  metalness={0.0}
+                  clearcoat={Math.min(0.12, edition.clearcoat * 0.25)}
+                  clearcoatRoughness={0.62}
+                  envMapIntensity={0.45}
                 />
               </mesh>
             );
