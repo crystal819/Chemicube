@@ -9,11 +9,18 @@ export type SolverWorkerRequest =
       state: CubeState;
       solved: CubeState;
       mode: 'beginner' | 'optimal';
+    }
+  | {
+      type: 'HINT';
+      requestId: number;
+      state: CubeState;
+      solved: CubeState;
     };
 
 export type SolverWorkerResponse =
   | { type: 'READY' }
   | { type: 'SOLVED'; requestId: number; result: SolveResult }
+  | { type: 'HINT_READY'; requestId: number; result: SolveResult }
   | { type: 'ERROR'; requestId?: number; error: string };
 
 self.onmessage = (event: MessageEvent<SolverWorkerRequest>) => {
@@ -32,11 +39,21 @@ self.onmessage = (event: MessageEvent<SolverWorkerRequest>) => {
         requestId: msg.requestId,
         result,
       } satisfies SolverWorkerResponse);
+      return;
+    }
+
+    if (msg.type === 'HINT') {
+      const result = solveChemicube(msg.state, msg.solved, 'optimal');
+      self.postMessage({
+        type: 'HINT_READY',
+        requestId: msg.requestId,
+        result,
+      } satisfies SolverWorkerResponse);
     }
   } catch (err) {
     self.postMessage({
       type: 'ERROR',
-      requestId: msg.type === 'SOLVE' ? msg.requestId : undefined,
+      requestId: msg.type === 'SOLVE' || msg.type === 'HINT' ? msg.requestId : undefined,
       error: err instanceof Error ? err.message : String(err),
     } satisfies SolverWorkerResponse);
   }

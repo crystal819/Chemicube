@@ -10,6 +10,7 @@ import { InputEditor } from './components/InputEditor';
 import { CalibrationView } from './components/CalibrationView';
 import { ModelsThemesView } from './components/ModelsThemesView';
 import { TutorialView } from './components/TutorialView';
+import { QUICK_ALG_BY_KEY } from './data/algorithms';
 import { findFaceKeyForElementFace } from './engine/orientation';
 import type { BaseMove, MoveToken } from './engine/types';
 import { useCubeStore } from './store/useCubeStore';
@@ -31,6 +32,8 @@ export default function App() {
   const undoManualMove = useCubeStore((s) => s.undoManualMove);
   const redoManualMove = useCubeStore((s) => s.redoManualMove);
   const dragTurnEnabled = useCubeStore((s) => s.dragTurnEnabled);
+  const playTier = useCubeStore((s) => s.playTier);
+  const requestHint = useCubeStore((s) => s.requestHint);
   const playBaseFace = useCubeStore((s) => s.playBaseFace);
   const displayState = useCubeStore((s) => s.displayState);
   const setOrientationFrame = useCubeStore((s) => s.setOrientationFrame);
@@ -73,21 +76,35 @@ export default function App() {
 
       if (mode === 'play') {
         const keyUpper = e.key.toUpperCase();
-        if ((e.ctrlKey || e.metaKey) && keyUpper === 'Z') {
-          e.preventDefault();
-          if (e.shiftKey) redoManualMove();
-          else undoManualMove();
-          return;
-        }
-        if ((e.ctrlKey || e.metaKey) && keyUpper === 'Y') {
-          e.preventDefault();
-          redoManualMove();
-          return;
-        }
-        if (e.key === 'Backspace') {
-          e.preventDefault();
-          undoManualMove();
-          return;
+        // Casual-only helper hotkeys: Undo/Redo, Hint (H), and Number Algorithms (1-9, 0)
+        if (playTier === 'casual') {
+          if ((e.ctrlKey || e.metaKey) && keyUpper === 'Z') {
+            e.preventDefault();
+            if (e.shiftKey) redoManualMove();
+            else undoManualMove();
+            return;
+          }
+          if ((e.ctrlKey || e.metaKey) && keyUpper === 'Y') {
+            e.preventDefault();
+            redoManualMove();
+            return;
+          }
+          if (e.key === 'Backspace') {
+            e.preventDefault();
+            undoManualMove();
+            return;
+          }
+          if (!e.ctrlKey && !e.metaKey && !e.altKey && keyUpper === 'H') {
+            e.preventDefault();
+            requestHint();
+            return;
+          }
+          if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key in QUICK_ALG_BY_KEY) {
+            e.preventDefault();
+            const alg = QUICK_ALG_BY_KEY[e.key];
+            alg.moves.forEach((m) => queueLogicalPlayMove(m));
+            return;
+          }
         }
         if (!e.ctrlKey && !e.metaKey && !e.altKey && MANUAL_KEY_MAP.has(keyUpper)) {
           e.preventDefault();
@@ -98,7 +115,18 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, isPlaying, setPlaying, stepForward, stepBack, queueLogicalPlayMove, undoManualMove, redoManualMove]);
+  }, [
+    mode,
+    playTier,
+    isPlaying,
+    setPlaying,
+    stepForward,
+    stepBack,
+    queueLogicalPlayMove,
+    undoManualMove,
+    redoManualMove,
+    requestHint,
+  ]);
 
   const activeStage = solution?.moves[stepIndex]?.stage ?? null;
   const stage2Active = activeStage === 2;

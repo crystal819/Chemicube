@@ -4,15 +4,20 @@ import {
   Compass,
   Hand,
   Keyboard,
+  Lightbulb,
+  Loader2,
   LocateFixed,
   Redo2,
   RotateCw,
+  Shield,
   Sparkles,
   Timer,
   Trash2,
   Undo2,
   Wand2,
+  Zap,
 } from 'lucide-react';
+import { QUICK_ALGORITHMS } from '../data/algorithms';
 import {
   CENTER_ELEMENT_BY_FACE,
   ELEMENT_BY_ID,
@@ -22,6 +27,7 @@ import {
 } from '../data/elements';
 import { EDITION_BY_ID } from '../data/profiles';
 import { getCenterOffsets, isSupercubeSolved } from '../engine/cubeEngine';
+import { worldMoveToLogicalMove } from '../engine/orientation';
 import { BaseMove, FACE_KEYS, FaceKey } from '../engine/types';
 import { useCubeStore } from '../store/useCubeStore';
 
@@ -54,6 +60,9 @@ export function VirtualMovePadPanel() {
   const displayState = useCubeStore((s) => s.displayState);
   const solvedState = useCubeStore((s) => s.solvedState);
   const editionId = useCubeStore((s) => s.editionId);
+  const playTier = useCubeStore((s) => s.playTier);
+  const setPlayTier = useCubeStore((s) => s.setPlayTier);
+  const queueManualMove = useCubeStore((s) => s.queueManualMove);
   const queueLogicalPlayMove = useCubeStore((s) => s.queueLogicalPlayMove);
   const undoManualMove = useCubeStore((s) => s.undoManualMove);
   const redoManualMove = useCubeStore((s) => s.redoManualMove);
@@ -76,8 +85,17 @@ export function VirtualMovePadPanel() {
   const manualQueue = useCubeStore((s) => s.manualQueue);
   const manualSolvedBanner = useCubeStore((s) => s.manualSolvedBanner);
 
+  // Hints (Casual mode only)
+  const hintMoves = useCubeStore((s) => s.hintMoves);
+  const hintTotalRemaining = useCubeStore((s) => s.hintTotalRemaining);
+  const hintStage1Remaining = useCubeStore((s) => s.hintStage1Remaining);
+  const hintLoading = useCubeStore((s) => s.hintLoading);
+  const hintError = useCubeStore((s) => s.hintError);
+  const requestHint = useCubeStore((s) => s.requestHint);
+
   const edition = EDITION_BY_ID[editionId];
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const isCasual = playTier === 'casual';
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -102,19 +120,52 @@ export function VirtualMovePadPanel() {
   const busy = !!pendingAnimation || manualQueue.length > 0;
 
   return (
-    <aside className="w-[335px] xl:w-[368px] shrink-0 border-l border-lab-border bg-[#0f1623]/94 flex flex-col gap-3 p-3.5 overflow-y-auto z-20">
+    <aside className="w-[340px] xl:w-[376px] shrink-0 border-l border-lab-border bg-[#0f1623]/94 flex flex-col gap-3 p-3.5 overflow-y-auto z-20">
+      {/* Casual vs Strict Practice Sub-Mode Switcher */}
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-lab-bg border border-lab-border">
+        <button
+          onClick={() => setPlayTier('casual')}
+          className={`py-2 px-2 rounded-xl text-center transition flex flex-col items-center gap-0.5 border ${
+            isCasual
+              ? 'bg-cyan-500/18 text-cyan-200 border-cyan-400/50'
+              : 'text-slate-400 border-transparent hover:text-slate-200'
+          }`}
+        >
+          <span className="text-xs font-semibold flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5" /> Casual
+          </span>
+          <span className="text-[9px] opacity-75">Hints &amp; 1–0 Algs</span>
+        </button>
+
+        <button
+          onClick={() => setPlayTier('strict')}
+          className={`py-2 px-2 rounded-xl text-center transition flex flex-col items-center gap-0.5 border ${
+            !isCasual
+              ? 'bg-rose-500/18 text-rose-200 border-rose-400/50'
+              : 'text-slate-400 border-transparent hover:text-slate-200'
+          }`}
+        >
+          <span className="text-xs font-semibold flex items-center gap-1.5">
+            <Shield className="w-3.5 h-3.5" /> Strict
+          </span>
+          <span className="text-[9px] opacity-75">No Helpers · Timed</span>
+        </button>
+      </div>
+
       {/* Status & Timer Card */}
       <div
         className={`rounded-2xl p-3.5 border transition ${
           manualSolvedBanner || (completelySolved && manualMoveCount > 0)
             ? 'bg-emerald-500/12 border-emerald-400/50'
+            : !isCasual
+            ? 'bg-lab-panel border-rose-500/25'
             : 'bg-lab-panel border-lab-border'
         }`}
       >
         <div className="flex items-center justify-between mb-2">
           <span className="text-[11px] font-semibold tracking-[0.12em] uppercase text-slate-400 flex items-center gap-1.5">
-            <Timer className="w-3.5 h-3.5 text-cyan-300" />
-            Virtual Cube
+            <Timer className={`w-3.5 h-3.5 ${isCasual ? 'text-cyan-300' : 'text-rose-300'}`} />
+            {isCasual ? 'Casual Practice' : 'Strict Competition'}
           </span>
           <button
             onClick={() => resetTimer()}
@@ -133,10 +184,12 @@ export function VirtualMovePadPanel() {
               {manualMoveCount} turn{manualMoveCount === 1 ? '' : 's'}
               {completelySolved ? (
                 <span className="text-emerald-400 ml-2">● Solved (0° centers)</span>
-              ) : (
+              ) : isCasual ? (
                 <span className="text-amber-300 ml-2">
                   ● {misalignedCount} center{misalignedCount === 1 ? '' : 's'} off
                 </span>
+              ) : (
+                <span className="text-slate-500 ml-2">● Timed</span>
               )}
             </div>
           </div>
@@ -149,15 +202,99 @@ export function VirtualMovePadPanel() {
           )}
         </div>
 
-        <button
-          onClick={() => solveFromPlay()}
-          disabled={busy || completelySolved}
-          className="mt-3 w-full py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition disabled:opacity-40 disabled:cursor-not-allowed bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.3)]"
-        >
-          <Wand2 className="w-3.5 h-3.5" />
-          Solve Current State
-        </button>
+        {isCasual && (
+          <button
+            onClick={() => solveFromPlay()}
+            disabled={busy || completelySolved}
+            className="mt-3 w-full py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition disabled:opacity-40 disabled:cursor-not-allowed bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.3)]"
+          >
+            <Wand2 className="w-3.5 h-3.5" />
+            Solve Current State
+          </button>
+        )}
       </div>
+
+      {/* CASUAL ONLY: Move Hints */}
+      {isCasual && (
+        <div className="rounded-2xl p-3 bg-lab-panel border border-cyan-500/25 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-semibold tracking-[0.12em] uppercase text-cyan-300 flex items-center gap-1.5">
+              <Lightbulb className="w-3.5 h-3.5" />
+              Move Hints
+            </span>
+            <button
+              onClick={() => requestHint()}
+              disabled={busy || hintLoading || completelySolved}
+              className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-[10px] font-semibold flex items-center gap-1 transition disabled:opacity-40"
+              title="Shortcut: press H"
+            >
+              {hintLoading ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Lightbulb className="w-3 h-3" />
+              )}
+              Get Hint (H)
+            </button>
+          </div>
+
+          {hintError && (
+            <p className="text-[10px] text-rose-300">{hintError}</p>
+          )}
+
+          {hintMoves.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                <span>
+                  {hintStage1Remaining > 0
+                    ? `Stage 1 · ${hintTotalRemaining} moves left`
+                    : `Stage 2 Center Fix · ${hintTotalRemaining} moves left`}
+                </span>
+                <button
+                  onClick={() => queueManualMove(hintMoves[0])}
+                  disabled={busy}
+                  className="text-cyan-300 hover:text-cyan-200 font-semibold transition"
+                >
+                  Apply Next →
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {hintMoves.map((mv, i) => {
+                  const displayMv = playBaseFace
+                    ? worldMoveToLogicalMove(mv, orientationFrame)
+                    : mv;
+                  return (
+                    <button
+                      key={`hint-${i}`}
+                      onClick={() => {
+                        for (let j = 0; j <= i; j++) queueManualMove(hintMoves[j]);
+                      }}
+                      disabled={busy}
+                      title={
+                        playBaseFace
+                          ? `World: ${mv.notation} · View: ${displayMv.notation}`
+                          : `Click to execute ${mv.notation}`
+                      }
+                      className={`flex-1 py-1.5 rounded-lg font-mono text-xs font-bold border transition ${
+                        i === 0
+                          ? mv.stage === 2
+                            ? 'bg-amber-400 text-slate-950 border-amber-300'
+                            : 'bg-cyan-400 text-slate-950 border-cyan-300'
+                          : 'bg-lab-bg text-slate-200 border-lab-border hover:border-cyan-400/50'
+                      }`}
+                    >
+                      {displayMv.notation}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <p className="text-[10px] text-slate-500">
+              Stuck? Press <kbd className="px-1 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[9px] text-slate-300">H</kbd> for the next optimal moves{playBaseFace ? ' in your current base/camera view.' : '.'}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* CFOP Base / Camera-Relative Orientation Selector */}
       <div className="rounded-2xl p-3 bg-lab-panel border border-lab-border flex flex-col gap-2">
@@ -218,7 +355,7 @@ export function VirtualMovePadPanel() {
             <>
               <span className="text-slate-200 font-medium">{FACE_LABEL[playBaseFace]}</span> locked on{' '}
               <span className="font-mono text-cyan-300">D</span> ·{' '}
-              <span className="font-mono text-cyan-300">F / L / R / B</span> follow whichever side faces your screen!
+              <span className="font-mono text-cyan-300">F / L / R / B</span> follow your screen!
             </>
           ) : (
             'Fixed world axes (default). Pick a base face above for camera-relative CFOP solving.'
@@ -226,7 +363,7 @@ export function VirtualMovePadPanel() {
         </p>
       </div>
 
-      {/* Controls: Drag toggle + Undo / Redo */}
+      {/* Drag toggle + Undo/Redo (Undo/Redo hidden in Strict mode) */}
       <div className="flex items-center gap-2">
         <button
           onClick={() => setDragTurnEnabled(!dragTurnEnabled)}
@@ -241,26 +378,30 @@ export function VirtualMovePadPanel() {
           Drag Faces: {dragTurnEnabled ? 'On' : 'Off'}
         </button>
 
-        <button
-          onClick={() => undoManualMove()}
-          disabled={manualHistory.length === 0 || busy}
-          className="p-2 rounded-xl bg-lab-panel hover:bg-lab-panelLight border border-lab-border text-slate-200 disabled:opacity-35 transition"
-          title="Undo last move (Ctrl+Z / Backspace)"
-        >
-          <Undo2 className="w-4 h-4" />
-        </button>
+        {isCasual && (
+          <>
+            <button
+              onClick={() => undoManualMove()}
+              disabled={manualHistory.length === 0 || busy}
+              className="p-2 rounded-xl bg-lab-panel hover:bg-lab-panelLight border border-lab-border text-slate-200 disabled:opacity-35 transition"
+              title="Undo last move (Ctrl+Z / Backspace)"
+            >
+              <Undo2 className="w-4 h-4" />
+            </button>
 
-        <button
-          onClick={() => redoManualMove()}
-          disabled={manualRedoStack.length === 0 || busy}
-          className="p-2 rounded-xl bg-lab-panel hover:bg-lab-panelLight border border-lab-border text-slate-200 disabled:opacity-35 transition"
-          title="Redo move (Ctrl+Y)"
-        >
-          <Redo2 className="w-4 h-4" />
-        </button>
+            <button
+              onClick={() => redoManualMove()}
+              disabled={manualRedoStack.length === 0 || busy}
+              className="p-2 rounded-xl bg-lab-panel hover:bg-lab-panelLight border border-lab-border text-slate-200 disabled:opacity-35 transition"
+              title="Redo move (Ctrl+Y)"
+            >
+              <Redo2 className="w-4 h-4" />
+            </button>
+          </>
+        )}
       </div>
 
-      {/* Face Move Pad (dynamically reflects selected base + camera!) */}
+      {/* Face Move Pad */}
       <div className="rounded-2xl p-3 bg-lab-panel border border-lab-border flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-semibold tracking-[0.12em] uppercase text-slate-400">
@@ -297,13 +438,17 @@ export function VirtualMovePadPanel() {
                   </span>
                   <div className="leading-tight">
                     <div className="text-[11px] font-semibold text-slate-200">{label}</div>
-                    <div
-                      className={`text-[9px] font-mono ${
-                        off === 0 ? 'text-emerald-400/80' : 'text-amber-300'
-                      }`}
-                    >
-                      {off * 90}°
-                    </div>
+                    {isCasual ? (
+                      <div
+                        className={`text-[9px] font-mono ${
+                          off === 0 ? 'text-emerald-400/80' : 'text-amber-300'
+                        }`}
+                      >
+                        {off * 90}°
+                      </div>
+                    ) : (
+                      <div className="text-[9px] font-mono text-slate-500">{centerEl.faceId}</div>
+                    )}
                   </div>
                 </div>
 
@@ -325,7 +470,7 @@ export function VirtualMovePadPanel() {
             <RotateCw className="w-3 h-3" />
             Middle Slices
           </span>
-          <span className="text-[10px] text-slate-500 font-mono">Center Fix</span>
+          <span className="text-[10px] text-slate-500 font-mono">M · E · S</span>
         </div>
 
         <div className="flex flex-col gap-1.5">
@@ -346,38 +491,57 @@ export function VirtualMovePadPanel() {
             </div>
           ))}
         </div>
-
-        {/* One-click famous Chemicube center commutators (camera-relative!) */}
-        <div className="pt-1.5 border-t border-lab-border/70 flex flex-wrap gap-1.5">
-          <button
-            onClick={() => {
-              ['M', 'E', "M'", 'U', 'M', "E'", "M'", "U'"].forEach((m) =>
-                queueLogicalPlayMove(m)
-              );
-            }}
-            className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-[10px] font-mono text-amber-200 flex items-center justify-center gap-1 transition"
-            title="Run pure 8-move adjacent commutator: L CW, U CCW (in current view frame)"
-          >
-            <Sparkles className="w-3 h-3" />
-            L CW · U CCW
-          </button>
-          <button
-            onClick={() => {
-              ['R', 'L', 'U2', "R'", "L'", 'U', 'R', 'L', 'U2', "R'", "L'", 'U'].forEach((m) =>
-                queueLogicalPlayMove(m)
-              );
-            }}
-            className="flex-1 py-1.5 px-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-[10px] font-mono text-amber-200 flex items-center justify-center gap-1 transition"
-            title="Run pure 12-move single center 180° twist on U (in current view frame)"
-          >
-            <RotateCw className="w-3 h-3" />
-            U 180°
-          </button>
-        </div>
       </div>
 
+      {/* CASUAL ONLY: Number-Keybind Algorithm Macros (1–9, 0) */}
+      {isCasual && (
+        <div className="rounded-2xl p-3 bg-lab-panel border border-lab-border flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-semibold tracking-[0.12em] uppercase text-slate-300 flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-amber-300" />
+              Algorithm Hotkeys (1–0)
+            </span>
+            <span className="text-[9px] font-mono text-slate-500">View-Relative</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {QUICK_ALGORITHMS.map((alg) => {
+              const isCenter = alg.category === 'Center';
+              return (
+                <button
+                  key={alg.key}
+                  onClick={() => alg.moves.forEach((m) => queueLogicalPlayMove(m))}
+                  title={`${alg.name} (${alg.moves.join(' ')}) — press ${alg.key}`}
+                  className={`p-2 rounded-xl border text-left transition flex flex-col gap-0.5 active:scale-95 ${
+                    isCenter
+                      ? 'bg-amber-500/8 hover:bg-amber-500/18 border-amber-500/30'
+                      : 'bg-lab-bg/75 hover:bg-lab-panelLight border-lab-border hover:border-cyan-400/45'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={`text-[10px] font-semibold truncate ${
+                        isCenter ? 'text-amber-200' : 'text-slate-100'
+                      }`}
+                    >
+                      {alg.name}
+                    </span>
+                    <kbd className="px-1.5 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[9px] text-cyan-300 shrink-0">
+                      {alg.key}
+                    </kbd>
+                  </div>
+                  <span className="text-[9px] font-mono text-slate-400 truncate">
+                    {alg.category} · {alg.moves.length}m
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Move History Tape */}
-      <div className="rounded-2xl p-3 bg-lab-panel border border-lab-border flex-1 min-h-[84px] flex flex-col gap-2">
+      <div className="rounded-2xl p-3 bg-lab-panel border border-lab-border flex-1 min-h-[80px] flex flex-col gap-2">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-semibold tracking-[0.12em] uppercase text-slate-400">
             Move Log ({manualHistory.length})
@@ -395,18 +559,17 @@ export function VirtualMovePadPanel() {
         </div>
 
         {manualHistory.length === 0 ? (
-          <div className="text-[11px] text-slate-500 flex items-center gap-1.5 py-2">
+          <div className="text-[11px] text-slate-500 flex items-center gap-1.5 py-1.5">
             <Keyboard className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Press{' '}
-              <kbd className="px-1 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[10px] text-slate-300">
+              <kbd className="px-1 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[9px] text-slate-300">
                 U R F D L B M E S
               </kbd>{' '}
-              (+{' '}
-              <kbd className="px-1 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[10px] text-slate-300">
-                Shift
+              turns ·{' '}
+              <kbd className="px-1 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[9px] text-slate-300">
+                Arrows
               </kbd>{' '}
-              for CCW).
+              orbit camera.
             </span>
           </div>
         ) : (
@@ -465,6 +628,7 @@ function MoveButton({
 
 /** Compact floating quick-turn strip along the bottom of Free Play viewport */
 export function QuickPlayBar() {
+  const playTier = useCubeStore((s) => s.playTier);
   const queueLogicalPlayMove = useCubeStore((s) => s.queueLogicalPlayMove);
   const undoManualMove = useCubeStore((s) => s.undoManualMove);
   const redoManualMove = useCubeStore((s) => s.redoManualMove);
@@ -473,11 +637,12 @@ export function QuickPlayBar() {
   const dragTurnEnabled = useCubeStore((s) => s.dragTurnEnabled);
 
   const keys: BaseMove[] = ['U', 'R', 'F', 'D', 'L', 'B', 'M', 'E', 'S'];
+  const isCasual = playTier === 'casual';
 
   return (
     <div className="pointer-events-auto glass-panel rounded-2xl px-3 py-2 shadow-2xl flex items-center gap-2 flex-wrap justify-center">
       <span className="hidden md:inline text-[10px] font-mono text-slate-400 pr-1 border-r border-lab-border">
-        {dragTurnEnabled ? 'Drag stickers or click:' : 'Click or press key:'}
+        {dragTurnEnabled ? 'Drag stickers · Arrows orbit' : 'Arrows orbit view'}
       </span>
       <div className="flex items-center gap-1">
         {keys.map((k) => {
@@ -498,24 +663,26 @@ export function QuickPlayBar() {
           );
         })}
       </div>
-      <div className="flex items-center gap-1 pl-1 border-l border-lab-border">
-        <button
-          onClick={() => undoManualMove()}
-          disabled={manualHistory.length === 0}
-          className="p-1.5 rounded-lg text-slate-300 hover:bg-white/5 disabled:opacity-30 transition"
-          title="Undo (Ctrl+Z)"
-        >
-          <Undo2 className="w-4 h-4" />
-        </button>
-        <button
-          onClick={() => redoManualMove()}
-          disabled={manualRedoStack.length === 0}
-          className="p-1.5 rounded-lg text-slate-300 hover:bg-white/5 disabled:opacity-30 transition"
-          title="Redo (Ctrl+Y)"
-        >
-          <Redo2 className="w-4 h-4" />
-        </button>
-      </div>
+      {isCasual && (
+        <div className="flex items-center gap-1 pl-1 border-l border-lab-border">
+          <button
+            onClick={() => undoManualMove()}
+            disabled={manualHistory.length === 0}
+            className="p-1.5 rounded-lg text-slate-300 hover:bg-white/5 disabled:opacity-30 transition"
+            title="Undo (Ctrl+Z)"
+          >
+            <Undo2 className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => redoManualMove()}
+            disabled={manualRedoStack.length === 0}
+            className="p-1.5 rounded-lg text-slate-300 hover:bg-white/5 disabled:opacity-30 transition"
+            title="Redo (Ctrl+Y)"
+          >
+            <Redo2 className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

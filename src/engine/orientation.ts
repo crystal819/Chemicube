@@ -189,6 +189,53 @@ export function mapLogicalMove(
   return tok;
 }
 
+/** Inverse of `mapLogicalMove`: express a canonical world move in the user's current logical frame */
+export function worldMoveToLogicalMove(
+  move: MoveToken,
+  frame: OrientationFrame
+): MoveToken {
+  if (
+    move.base === 'U' ||
+    move.base === 'D' ||
+    move.base === 'F' ||
+    move.base === 'B' ||
+    move.base === 'L' ||
+    move.base === 'R'
+  ) {
+    const logical = (['U', 'D', 'F', 'B', 'L', 'R'] as FaceKey[]).find(
+      (k) => frame[k] === move.base
+    );
+    if (logical) {
+      return {
+        ...move,
+        base: logical,
+        notation: `${logical}${move.mod}`,
+      };
+    }
+    return move;
+  }
+
+  // Slice move: find which logical slice (M->L, E->D, S->F) aligns with ±spec axis
+  const specAxis = MOVE_SPECS[move.base].axis;
+  const candidates: { logical: BaseMove; face: FaceKey }[] = [
+    { logical: 'M', face: frame.L },
+    { logical: 'E', face: frame.D },
+    { logical: 'S', face: frame.F },
+  ];
+  for (const c of candidates) {
+    const d = dotVec(FACE_BASIS[c.face].normal, specAxis);
+    if (d === 1) {
+      return { ...move, base: c.logical, notation: `${c.logical}${move.mod}` };
+    }
+    if (d === -1) {
+      const invTurns = ((4 - move.turns) % 4) as 1 | 2 | 3;
+      const invMod: MoveModifier = invTurns === 1 ? '' : invTurns === 2 ? '2' : "'";
+      return { ...move, base: c.logical, mod: invMod, turns: invTurns, notation: `${c.logical}${invMod}` };
+    }
+  }
+  return move;
+}
+
 /** Suggest a comfortable 3/4 camera position looking over the selected base's opposite U face */
 export function getCameraPosForBase(baseFaceKey: FaceKey | null): [number, number, number] {
   if (!baseFaceKey) return [5.6, 4.4, 6.2];

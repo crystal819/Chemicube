@@ -39,6 +39,7 @@ import type {
 } from '../engine/solverWorker';
 
 export type AppMode = 'solve' | 'play' | 'tutorial' | 'input' | 'calibrate' | 'models';
+export type PlayTier = 'casual' | 'strict';
 export type RenderEngine = 'procedural' | 'glb';
 
 export interface GlbValidationInfo {
@@ -127,6 +128,17 @@ interface CubeStore {
   manualSolvedBanner: boolean;
   dragTurnEnabled: boolean;
   setDragTurnEnabled: (enabled: boolean) => void;
+  /** Practice sub-mode: Casual (hints & alg hotkeys) vs Strict (competition, no helpers) */
+  playTier: PlayTier;
+  setPlayTier: (tier: PlayTier) => void;
+  /** Solver-backed move hints for Casual practice mode */
+  hintMoves: MoveToken[];
+  hintTotalRemaining: number;
+  hintStage1Remaining: number;
+  hintLoading: boolean;
+  hintError: string | null;
+  requestHint: () => void;
+  clearHint: () => void;
   /** Chosen CFOP base (D face) element group in Free Play; null = world U/D */
   playBaseFace: ElementFaceId | null;
   setPlayBaseFace: (faceId: ElementFaceId | null, recenter?: boolean) => void;
@@ -185,6 +197,7 @@ interface CubeStore {
 
 let workerInstance: Worker | null = null;
 let reqCounter = 1;
+let hintReqCounter = 1;
 let animCounter = 1;
 
 const defaultEdition = EDITION_BY_ID['tiktok-cosmic'];
@@ -425,6 +438,54 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
   manualSolvedBanner: false,
   dragTurnEnabled: true,
   setDragTurnEnabled: (dragTurnEnabled) => set({ dragTurnEnabled }),
+  playTier: 'casual',
+  setPlayTier: (playTier) =>
+    set({
+      playTier,
+      hintMoves: [],
+      hintError: null,
+      hintLoading: false,
+      hintTotalRemaining: 0,
+      hintStage1Remaining: 0,
+    }),
+  hintMoves: [],
+  hintTotalRemaining: 0,
+  hintStage1Remaining: 0,
+  hintLoading: false,
+  hintError: null,
+  requestHint: () => {
+    const { playTier, displayState, solvedState, pendingAnimation, manualQueue } = get();
+    if (playTier !== 'casual') return;
+    if (pendingAnimation || manualQueue.length > 0) return;
+    if (isSupercubeSolved(displayState, solvedState)) {
+      set({ hintMoves: [], hintTotalRemaining: 0, hintStage1Remaining: 0, hintError: null });
+      return;
+    }
+    const validation = validateCubeState(displayState, solvedState);
+    if (!validation.valid) {
+      set({ hintError: 'Current cube state is invalid.', hintLoading: false });
+      return;
+    }
+    if (!workerInstance) {
+      get().initWorker();
+    }
+    const requestId = ++hintReqCounter;
+    set({ hintLoading: true, hintError: null });
+    workerInstance?.postMessage({
+      type: 'HINT',
+      requestId,
+      state: displayState,
+      solved: solvedState,
+    } satisfies SolverWorkerRequest);
+  },
+  clearHint: () =>
+    set({
+      hintMoves: [],
+      hintTotalRemaining: 0,
+      hintStage1Remaining: 0,
+      hintLoading: false,
+      hintError: null,
+    }),
   playBaseFace: null,
   setPlayBaseFace: (playBaseFace, recenter = true) =>
     set((s) => ({
@@ -541,8 +602,17 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
           pendingAnimation: null,
           isPlaying: false,
         });
+      } else if (msg.type === 'HINT_READY') {
+        if (msg.requestId !== hintReqCounter) return;
+        set({
+          hintMoves: msg.result.moves.slice(0, 3),
+          hintTotalRemaining: msg.result.moves.length,
+          hintStage1Remaining: msg.result.stage1Moves.length,
+          hintLoading: false,
+          hintError: null,
+        });
       } else if (msg.type === 'ERROR') {
-        set({ isSolving: false, solveError: msg.error });
+        set({ isSolving: false, hintLoading: false, solveError: msg.error });
       }
     };
     workerInstance.postMessage({ type: 'INIT' } satisfies SolverWorkerRequest);
@@ -571,6 +641,10 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
       timerStartedAt: null,
       timerElapsedMs: 0,
       manualSolvedBanner: false,
+      hintMoves: [],
+      hintTotalRemaining: 0,
+      hintStage1Remaining: 0,
+      hintError: null,
     });
     if (mode === 'solve' && get().workerReady) {
       get().solveCurrent(next, false);
@@ -627,6 +701,10 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
       timerStartedAt: null,
       timerElapsedMs: 0,
       manualSolvedBanner: false,
+      hintMoves: [],
+      hintTotalRemaining: 0,
+      hintStage1Remaining: 0,
+      hintError: null,
     });
   },
 
@@ -823,8 +901,8 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
     const { timerRunning, timerStartedAt, manualQueue, solvedState, displayState } = get();
     const isCurrentlySolved = isSupercubeSolved(displayState, solvedState);
 
-    // Prevent runaway queue spam
-    if (manualQueue.length >= 12) return;
+    // Prevent runaway queue spam while allowing full 14-move PLL / 12-move center algorithms
+    if (manualQueue.length >= 24) return;
 
     // Start stopwatch automatically on first manual move when cube is scrambled
     let nextTimerRunning = timerRunning;
@@ -837,6 +915,8 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
     set({
       isPlaying: false,
       manualSolvedBanner: false,
+      hintMoves: [],
+      hintError: null,
       timerRunning: nextTimerRunning,
       timerStartedAt: nextTimerStartedAt,
       manualQueue: [...manualQueue, { move: token }],

@@ -26,17 +26,19 @@ interface CubeCanvasProps {
   cameraRecenterNonce?: number;
 }
 
-/** Tracks camera position inside R3F to update dynamic F/B/L/R mapping & handle smooth base recenter */
+/** Tracks camera position inside R3F to update dynamic F/B/L/R mapping, handle base recenter & arrow-key orbiting */
 function CameraOrientationRig({
   baseFaceKey,
   onFrameChange,
   recenterNonce,
   dragLocked,
+  allowArrowOrbit = true,
 }: {
   baseFaceKey: FaceKey | null;
   onFrameChange?: (frame: ReturnType<typeof computeOrientationFrame>) => void;
   recenterNonce?: number;
   dragLocked: boolean;
+  allowArrowOrbit?: boolean;
 }) {
   const { camera, controls } = useThree();
   const lastFrameRef = useState(() => ({
@@ -46,6 +48,43 @@ function CameraOrientationRig({
   const targetUpRef = useState<{ vec: THREE.Vector3 | null }>({ vec: null })[0];
   const initializedRef = useState({ val: false })[0];
   const lastNonceRef = useState({ val: recenterNonce ?? 0 })[0];
+  const pressedKeysRef = useState<Set<string>>(() => new Set())[0];
+  const tmpRight = useState(() => new THREE.Vector3())[0];
+  const tmpUp = useState(() => new THREE.Vector3())[0];
+  const tmpQuat = useState(() => new THREE.Quaternion())[0];
+  const tmpNext = useState(() => new THREE.Vector3())[0];
+
+  useEffect(() => {
+    if (!allowArrowOrbit) {
+      pressedKeysRef.clear();
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown'
+      ) {
+        e.preventDefault();
+        pressedKeysRef.add(e.key);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      pressedKeysRef.delete(e.key);
+    };
+    const onBlur = () => pressedKeysRef.clear();
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [allowArrowOrbit, pressedKeysRef]);
 
   useEffect(() => {
     if (recenterNonce !== undefined && recenterNonce !== lastNonceRef.val) {
@@ -63,10 +102,50 @@ function CameraOrientationRig({
   }, [recenterNonce, baseFaceKey, targetPosRef, targetUpRef, lastNonceRef]);
 
   useFrame((_, delta) => {
-    // Cancel camera tween if user grabs the orbit controls
-    if (dragLocked && targetPosRef.vec) {
+    // Cancel camera tween if user grabs the orbit controls or presses an arrow key
+    if ((dragLocked || pressedKeysRef.size > 0) && targetPosRef.vec) {
       targetPosRef.vec = null;
       targetUpRef.vec = null;
+    }
+
+    // Smooth arrow-key camera orbiting around the cube (sideways & up/down)
+    if (allowArrowOrbit && pressedKeysRef.size > 0) {
+      const dt = Math.min(delta, 0.05);
+      const rotSpeed = 2.1; // rad/s
+      let yaw = 0;
+      let pitch = 0;
+      if (pressedKeysRef.has('ArrowLeft')) yaw += rotSpeed * dt;
+      if (pressedKeysRef.has('ArrowRight')) yaw -= rotSpeed * dt;
+      if (pressedKeysRef.has('ArrowUp')) pitch -= rotSpeed * dt;
+      if (pressedKeysRef.has('ArrowDown')) pitch += rotSpeed * dt;
+
+      if (yaw !== 0) {
+        tmpUp.copy(camera.up).normalize();
+        tmpQuat.setFromAxisAngle(tmpUp, yaw);
+        camera.position.applyQuaternion(tmpQuat);
+      }
+
+      if (pitch !== 0) {
+        tmpUp.copy(camera.up).normalize();
+        tmpRight.crossVectors(camera.position, tmpUp);
+        if (tmpRight.lengthSq() > 1e-6) {
+          tmpRight.normalize();
+          tmpQuat.setFromAxisAngle(tmpRight, pitch);
+          tmpNext.copy(camera.position).applyQuaternion(tmpQuat);
+          // Prevent crossing straight over the poles (keeps orbiting smooth and predictable)
+          const cosAngle = Math.abs(
+            tmpNext.clone().normalize().dot(tmpUp)
+          );
+          if (cosAngle < 0.96) {
+            camera.position.copy(tmpNext);
+          }
+        }
+      }
+
+      camera.lookAt(0, 0, 0);
+      if (controls && 'update' in controls) {
+        (controls as { update: () => void }).update();
+      }
     }
 
     if (targetPosRef.vec) {
@@ -134,7 +213,10 @@ export function CubeCanvas({
   }, []);
 
   const edition = EDITION_BY_ID[editionId];
+  const playTier = useCubeStore((s) => s.playTier);
   const activeMove = !compact && mode === 'solve' ? solution?.moves[stepIndex] ?? null : null;
+  const effectiveTwistRings =
+    compact ? false : mode === 'play' && playTier === 'strict' ? false : showTwistRings;
 
   const cubeProps = {
     cubeState: displayState,
@@ -144,7 +226,7 @@ export function CubeCanvas({
     pendingAnimation: compact ? null : pendingAnimation,
     playbackSpeed,
     showCenterArrows: compact ? false : showCenterArrows,
-    showTwistRings: compact ? false : showTwistRings,
+    showTwistRings: effectiveTwistRings,
     showFaceBorders,
     showOrientationTicks,
     highContrastGlow,
@@ -168,12 +250,13 @@ export function CubeCanvas({
 
       <Environment preset="studio" environmentIntensity={0.2} />
 
-      {!compact && (onOrientationFrameChange || cameraRecenterNonce !== undefined) && (
+      {!compact && interactive && (
         <CameraOrientationRig
           baseFaceKey={orientationBaseFace}
           onFrameChange={onOrientationFrameChange}
           recenterNonce={cameraRecenterNonce}
           dragLocked={dragLocked}
+          allowArrowOrbit={mode !== 'solve'}
         />
       )}
 
