@@ -1,4 +1,4 @@
-import { BookOpen, Box, Crosshair, Gamepad2, Palette, PenSquare } from 'lucide-react';
+import { BookOpen, Box, Crosshair, Gamepad2, Palette, PenSquare, Settings } from 'lucide-react';
 import { AppMode, useCubeStore } from '../store/useCubeStore';
 
 const NAV_ITEMS: { id: AppMode; label: string; icon: typeof Box }[] = [
@@ -95,6 +95,22 @@ export function LeftRail() {
             </button>
           );
         })}
+      </div>
+
+      {/* Bottom Settings / Keybinds Button */}
+      <div className="mt-auto pt-3 w-full border-t border-lab-border">
+        <button
+          onClick={() => setMode('settings')}
+          className={`w-full py-2.5 px-1 rounded-xl flex flex-col items-center gap-1 text-[11px] font-medium transition ${
+            mode === 'settings'
+              ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-400/40 shadow-[inset_0_0_12px_rgba(34,211,238,0.12)]'
+              : 'text-slate-400 border border-transparent hover:text-slate-200 hover:bg-lab-panel/70'
+          }`}
+          title="Keybinds, algorithm slots & camera settings"
+        >
+          <Settings className="w-4 h-4" />
+          <span>Settings</span>
+        </button>
       </div>
     </aside>
   );

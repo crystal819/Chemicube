@@ -10,12 +10,13 @@ import { InputEditor } from './components/InputEditor';
 import { CalibrationView } from './components/CalibrationView';
 import { ModelsThemesView } from './components/ModelsThemesView';
 import { TutorialView } from './components/TutorialView';
-import { QUICK_ALG_BY_KEY } from './data/algorithms';
+import { SettingsView } from './components/SettingsView';
+import { ALGORITHM_BY_ID, ALG_SLOTS, AlgSlotKey } from './data/algorithms';
 import { findFaceKeyForElementFace } from './engine/orientation';
 import type { BaseMove, MoveToken } from './engine/types';
 import { useCubeStore } from './store/useCubeStore';
 
-const MANUAL_KEY_MAP = new Set<string>(['U', 'R', 'F', 'D', 'L', 'B', 'M', 'E', 'S']);
+const MOVE_BASES: BaseMove[] = ['U', 'R', 'F', 'D', 'L', 'B', 'M', 'E', 'S'];
 
 export default function App() {
   const mode = useCubeStore((s) => s.mode);
@@ -38,6 +39,8 @@ export default function App() {
   const displayState = useCubeStore((s) => s.displayState);
   const setOrientationFrame = useCubeStore((s) => s.setOrientationFrame);
   const cameraRecenterNonce = useCubeStore((s) => s.cameraRecenterNonce);
+  const algKeybinds = useCubeStore((s) => s.algKeybinds);
+  const actionKeybinds = useCubeStore((s) => s.actionKeybinds);
 
   useEffect(() => {
     initWorker();
@@ -45,7 +48,6 @@ export default function App() {
 
   const handleDirectMove = useCallback(
     (move: MoveToken) => {
-      // Direct 3D drag is already computed in physical world space!
       queueManualMove(move);
     },
     [queueManualMove]
@@ -55,19 +57,37 @@ export default function App() {
     ? findFaceKeyForElementFace(displayState, playBaseFace)
     : null;
 
-  // Keyboard shortcuts for Solve playback vs Free Play virtual cube
+  // Dynamic keyboard shortcuts driven by user-remappable Settings -> Keybinds
+  // (Arrow keys are reserved globally for smooth 3D camera orbiting everywhere!)
   useEffect(() => {
+    if (mode === 'settings') return;
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return;
+      }
+
+      const normKey =
+        e.key === ' '
+          ? ' '
+          : e.key === 'Backspace'
+          ? 'BACKSPACE'
+          : e.key.length === 1
+          ? e.key.toUpperCase()
+          : e.key;
 
       if (mode === 'solve') {
-        if (e.code === 'Space') {
+        if (normKey === actionKeybinds.playPause) {
           e.preventDefault();
           setPlaying(!isPlaying);
-        } else if (e.key === 'ArrowRight') {
+        } else if (normKey === actionKeybinds.stepNext) {
           e.preventDefault();
           stepForward();
-        } else if (e.key === 'ArrowLeft') {
+        } else if (normKey === actionKeybinds.stepPrev) {
           e.preventDefault();
           stepBack();
         }
@@ -75,41 +95,50 @@ export default function App() {
       }
 
       if (mode === 'play') {
-        const keyUpper = e.key.toUpperCase();
-        // Casual-only helper hotkeys: Undo/Redo, Hint (H), and Number Algorithms (1-9, 0)
         if (playTier === 'casual') {
-          if ((e.ctrlKey || e.metaKey) && keyUpper === 'Z') {
+          if ((e.ctrlKey || e.metaKey) && normKey === 'Z') {
             e.preventDefault();
             if (e.shiftKey) redoManualMove();
             else undoManualMove();
             return;
           }
-          if ((e.ctrlKey || e.metaKey) && keyUpper === 'Y') {
+          if ((e.ctrlKey || e.metaKey) && normKey === actionKeybinds.redo) {
             e.preventDefault();
             redoManualMove();
             return;
           }
-          if (e.key === 'Backspace') {
+          if (!e.ctrlKey && !e.metaKey && !e.altKey && normKey === actionKeybinds.undo) {
             e.preventDefault();
             undoManualMove();
             return;
           }
-          if (!e.ctrlKey && !e.metaKey && !e.altKey && keyUpper === 'H') {
+          if (!e.ctrlKey && !e.metaKey && !e.altKey && normKey === actionKeybinds.hint) {
             e.preventDefault();
             requestHint();
             return;
           }
-          if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key in QUICK_ALG_BY_KEY) {
-            e.preventDefault();
-            const alg = QUICK_ALG_BY_KEY[e.key];
-            alg.moves.forEach((m) => queueLogicalPlayMove(m));
+          if (
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.altKey &&
+            (ALG_SLOTS as readonly string[]).includes(e.key)
+          ) {
+            const algId = algKeybinds[e.key as AlgSlotKey];
+            const alg = ALGORITHM_BY_ID[algId];
+            if (alg) {
+              e.preventDefault();
+              alg.moves.forEach((m) => queueLogicalPlayMove(m));
+            }
             return;
           }
         }
-        if (!e.ctrlKey && !e.metaKey && !e.altKey && MANUAL_KEY_MAP.has(keyUpper)) {
-          e.preventDefault();
-          const base = keyUpper as BaseMove;
-          queueLogicalPlayMove(e.shiftKey ? `${base}'` : base);
+
+        if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+          const matchedBase = MOVE_BASES.find((b) => actionKeybinds[b] === normKey);
+          if (matchedBase) {
+            e.preventDefault();
+            queueLogicalPlayMove(e.shiftKey ? `${matchedBase}'` : matchedBase);
+          }
         }
       }
     };
@@ -126,6 +155,8 @@ export default function App() {
     undoManualMove,
     redoManualMove,
     requestHint,
+    algKeybinds,
+    actionKeybinds,
   ]);
 
   const activeStage = solution?.moves[stepIndex]?.stage ?? null;
@@ -193,8 +224,8 @@ export default function App() {
                   {playBaseFace
                     ? `Base: ${playBaseFace} (D) · Camera-relative F/L/R/B`
                     : dragTurnEnabled
-                    ? 'Drag any sticker to turn · Drag background to orbit'
-                    : 'Use keypad or keyboard (U/R/F/D/L/B/M/E/S)'}
+                    ? 'Drag any sticker to turn · Arrows orbit view'
+                    : 'Use keypad or keyboard · Arrows orbit view'}
                 </div>
               </div>
 
@@ -228,6 +259,7 @@ export default function App() {
         {mode === 'input' && <InputEditor />}
         {mode === 'calibrate' && <CalibrationView />}
         {mode === 'models' && <ModelsThemesView />}
+        {mode === 'settings' && <SettingsView />}
       </div>
     </div>
   );

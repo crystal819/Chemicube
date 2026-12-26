@@ -33,12 +33,16 @@ function CameraOrientationRig({
   recenterNonce,
   dragLocked,
   allowArrowOrbit = true,
+  invertArrowX = false,
+  invertArrowY = false,
 }: {
   baseFaceKey: FaceKey | null;
   onFrameChange?: (frame: ReturnType<typeof computeOrientationFrame>) => void;
   recenterNonce?: number;
   dragLocked: boolean;
   allowArrowOrbit?: boolean;
+  invertArrowX?: boolean;
+  invertArrowY?: boolean;
 }) {
   const { camera, controls } = useThree();
   const lastFrameRef = useState(() => ({
@@ -112,12 +116,18 @@ function CameraOrientationRig({
     if (allowArrowOrbit && pressedKeysRef.size > 0) {
       const dt = Math.min(delta, 0.05);
       const rotSpeed = 2.1; // rad/s
+      const dirX = invertArrowX ? -1 : 1;
+      const dirY = invertArrowY ? -1 : 1;
       let yaw = 0;
       let pitch = 0;
-      if (pressedKeysRef.has('ArrowLeft')) yaw += rotSpeed * dt;
-      if (pressedKeysRef.has('ArrowRight')) yaw -= rotSpeed * dt;
-      if (pressedKeysRef.has('ArrowUp')) pitch -= rotSpeed * dt;
-      if (pressedKeysRef.has('ArrowDown')) pitch += rotSpeed * dt;
+      // Right arrow rotates camera RIGHT (+yaw around +Y) to reveal the right side;
+      // Left arrow rotates camera LEFT (-yaw) to reveal the left side.
+      if (pressedKeysRef.has('ArrowRight')) yaw += rotSpeed * dt * dirX;
+      if (pressedKeysRef.has('ArrowLeft')) yaw -= rotSpeed * dt * dirX;
+      // Screen-right axis = cross(up, cameraPos) (+X when looking from +Z toward origin).
+      // Negative rotation around +X raises camera (+Z -> +Y), revealing the face ABOVE.
+      if (pressedKeysRef.has('ArrowUp')) pitch -= rotSpeed * dt * dirY;
+      if (pressedKeysRef.has('ArrowDown')) pitch += rotSpeed * dt * dirY;
 
       if (yaw !== 0) {
         tmpUp.copy(camera.up).normalize();
@@ -127,7 +137,7 @@ function CameraOrientationRig({
 
       if (pitch !== 0) {
         tmpUp.copy(camera.up).normalize();
-        tmpRight.crossVectors(camera.position, tmpUp);
+        tmpRight.crossVectors(tmpUp, camera.position);
         if (tmpRight.lengthSq() > 1e-6) {
           tmpRight.normalize();
           tmpQuat.setFromAxisAngle(tmpRight, pitch);
@@ -214,6 +224,8 @@ export function CubeCanvas({
 
   const edition = EDITION_BY_ID[editionId];
   const playTier = useCubeStore((s) => s.playTier);
+  const invertArrowX = useCubeStore((s) => s.invertArrowX);
+  const invertArrowY = useCubeStore((s) => s.invertArrowY);
   const activeMove = !compact && mode === 'solve' ? solution?.moves[stepIndex] ?? null : null;
   const effectiveTwistRings =
     compact ? false : mode === 'play' && playTier === 'strict' ? false : showTwistRings;
@@ -256,7 +268,9 @@ export function CubeCanvas({
           onFrameChange={onOrientationFrameChange}
           recenterNonce={cameraRecenterNonce}
           dragLocked={dragLocked}
-          allowArrowOrbit={mode !== 'solve'}
+          allowArrowOrbit={true}
+          invertArrowX={invertArrowX}
+          invertArrowY={invertArrowY}
         />
       )}
 

@@ -1,5 +1,11 @@
 import { create } from 'zustand';
 import {
+  AlgSlotKey,
+  DEFAULT_ACTION_KEYBINDS,
+  DEFAULT_ALG_KEYBINDS,
+  MoveActionId,
+} from '../data/algorithms';
+import {
   EDITION_BY_ID,
   EditionId,
   FACE_NET_PROFILES,
@@ -38,7 +44,7 @@ import type {
   SolverWorkerResponse,
 } from '../engine/solverWorker';
 
-export type AppMode = 'solve' | 'play' | 'tutorial' | 'input' | 'calibrate' | 'models';
+export type AppMode = 'solve' | 'play' | 'tutorial' | 'input' | 'calibrate' | 'models' | 'settings';
 export type PlayTier = 'casual' | 'strict';
 export type RenderEngine = 'procedural' | 'glb';
 
@@ -147,6 +153,17 @@ interface CubeStore {
   cameraRecenterNonce: number;
   recenterPlayCamera: () => void;
 
+  // Persistent keybinds & arrow-key orbit preferences
+  algKeybinds: Record<AlgSlotKey, string>;
+  actionKeybinds: Record<MoveActionId, string>;
+  invertArrowX: boolean;
+  invertArrowY: boolean;
+  setAlgKeybind: (slot: AlgSlotKey, algId: string) => void;
+  setActionKeybind: (action: MoveActionId, key: string) => void;
+  toggleInvertArrowX: () => void;
+  toggleInvertArrowY: () => void;
+  resetKeybinds: () => void;
+
   // Input editor selection
   selectedSlot: { face: FaceKey; index: number };
   setSelectedSlot: (face: FaceKey, index: number) => void;
@@ -199,6 +216,63 @@ let workerInstance: Worker | null = null;
 let reqCounter = 1;
 let hintReqCounter = 1;
 let animCounter = 1;
+
+const SETTINGS_STORAGE_KEY = 'chemicube-settings-v1';
+
+interface SavedSettings {
+  algKeybinds?: Partial<Record<AlgSlotKey, string>>;
+  actionKeybinds?: Partial<Record<MoveActionId, string>>;
+  invertArrowX?: boolean;
+  invertArrowY?: boolean;
+}
+
+function loadSavedSettings(): {
+  algKeybinds: Record<AlgSlotKey, string>;
+  actionKeybinds: Record<MoveActionId, string>;
+  invertArrowX: boolean;
+  invertArrowY: boolean;
+} {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(SETTINGS_STORAGE_KEY) : null;
+    if (!raw) {
+      return {
+        algKeybinds: { ...DEFAULT_ALG_KEYBINDS },
+        actionKeybinds: { ...DEFAULT_ACTION_KEYBINDS },
+        invertArrowX: false,
+        invertArrowY: false,
+      };
+    }
+    const parsed = JSON.parse(raw) as SavedSettings;
+    return {
+      algKeybinds: { ...DEFAULT_ALG_KEYBINDS, ...(parsed.algKeybinds ?? {}) },
+      actionKeybinds: { ...DEFAULT_ACTION_KEYBINDS, ...(parsed.actionKeybinds ?? {}) },
+      invertArrowX: !!parsed.invertArrowX,
+      invertArrowY: !!parsed.invertArrowY,
+    };
+  } catch {
+    return {
+      algKeybinds: { ...DEFAULT_ALG_KEYBINDS },
+      actionKeybinds: { ...DEFAULT_ACTION_KEYBINDS },
+      invertArrowX: false,
+      invertArrowY: false,
+    };
+  }
+}
+
+function persistSettings(state: {
+  algKeybinds: Record<AlgSlotKey, string>;
+  actionKeybinds: Record<MoveActionId, string>;
+  invertArrowX: boolean;
+  invertArrowY: boolean;
+}) {
+  try {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+const initialSettings = loadSavedSettings();
 
 const defaultEdition = EDITION_BY_ID['tiktok-cosmic'];
 const defaultNet = FACE_NET_PROFILES[defaultEdition.defaultNetId];
@@ -496,6 +570,65 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
   setOrientationFrame: (orientationFrame) => set({ orientationFrame }),
   cameraRecenterNonce: 0,
   recenterPlayCamera: () => set((s) => ({ cameraRecenterNonce: s.cameraRecenterNonce + 1 })),
+
+  algKeybinds: initialSettings.algKeybinds,
+  actionKeybinds: initialSettings.actionKeybinds,
+  invertArrowX: initialSettings.invertArrowX,
+  invertArrowY: initialSettings.invertArrowY,
+  setAlgKeybind: (slot, algId) =>
+    set((s) => {
+      const algKeybinds = { ...s.algKeybinds, [slot]: algId };
+      persistSettings({
+        algKeybinds,
+        actionKeybinds: s.actionKeybinds,
+        invertArrowX: s.invertArrowX,
+        invertArrowY: s.invertArrowY,
+      });
+      return { algKeybinds };
+    }),
+  setActionKeybind: (action, key) =>
+    set((s) => {
+      const actionKeybinds = { ...s.actionKeybinds, [action]: key };
+      persistSettings({
+        algKeybinds: s.algKeybinds,
+        actionKeybinds,
+        invertArrowX: s.invertArrowX,
+        invertArrowY: s.invertArrowY,
+      });
+      return { actionKeybinds };
+    }),
+  toggleInvertArrowX: () =>
+    set((s) => {
+      const invertArrowX = !s.invertArrowX;
+      persistSettings({
+        algKeybinds: s.algKeybinds,
+        actionKeybinds: s.actionKeybinds,
+        invertArrowX,
+        invertArrowY: s.invertArrowY,
+      });
+      return { invertArrowX };
+    }),
+  toggleInvertArrowY: () =>
+    set((s) => {
+      const invertArrowY = !s.invertArrowY;
+      persistSettings({
+        algKeybinds: s.algKeybinds,
+        actionKeybinds: s.actionKeybinds,
+        invertArrowX: s.invertArrowX,
+        invertArrowY: s.invertArrowY,
+      });
+      return { invertArrowY };
+    }),
+  resetKeybinds: () => {
+    const next = {
+      algKeybinds: { ...DEFAULT_ALG_KEYBINDS },
+      actionKeybinds: { ...DEFAULT_ACTION_KEYBINDS },
+      invertArrowX: false,
+      invertArrowY: false,
+    };
+    persistSettings(next);
+    set(next);
+  },
 
   selectedSlot: { face: 'F', index: 4 },
   setSelectedSlot: (face, index) => set({ selectedSlot: { face, index } }),

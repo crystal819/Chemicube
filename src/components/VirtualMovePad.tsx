@@ -17,7 +17,7 @@ import {
   Wand2,
   Zap,
 } from 'lucide-react';
-import { QUICK_ALGORITHMS } from '../data/algorithms';
+import { ALGORITHM_BY_ID, ALG_SLOTS, formatKeyLabel } from '../data/algorithms';
 import {
   CENTER_ELEMENT_BY_FACE,
   ELEMENT_BY_ID,
@@ -92,6 +92,9 @@ export function VirtualMovePadPanel() {
   const hintLoading = useCubeStore((s) => s.hintLoading);
   const hintError = useCubeStore((s) => s.hintError);
   const requestHint = useCubeStore((s) => s.requestHint);
+  const algKeybinds = useCubeStore((s) => s.algKeybinds);
+  const actionKeybinds = useCubeStore((s) => s.actionKeybinds);
+  const setMode = useCubeStore((s) => s.setMode);
 
   const edition = EDITION_BY_ID[editionId];
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -233,7 +236,7 @@ export function VirtualMovePadPanel() {
               ) : (
                 <Lightbulb className="w-3 h-3" />
               )}
-              Get Hint (H)
+              Get Hint ({formatKeyLabel(actionKeybinds.hint)})
             </button>
           </div>
 
@@ -501,17 +504,24 @@ export function VirtualMovePadPanel() {
               <Zap className="w-3.5 h-3.5 text-amber-300" />
               Algorithm Hotkeys (1–0)
             </span>
-            <span className="text-[9px] font-mono text-slate-500">View-Relative</span>
+            <button
+              onClick={() => setMode('settings')}
+              className="text-[9px] font-mono text-cyan-300 hover:text-cyan-200 transition"
+            >
+              Customize →
+            </button>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">
-            {QUICK_ALGORITHMS.map((alg) => {
+            {ALG_SLOTS.map((slot) => {
+              const alg = ALGORITHM_BY_ID[algKeybinds[slot]];
+              if (!alg) return null;
               const isCenter = alg.category === 'Center';
               return (
                 <button
-                  key={alg.key}
+                  key={slot}
                   onClick={() => alg.moves.forEach((m) => queueLogicalPlayMove(m))}
-                  title={`${alg.name} (${alg.moves.join(' ')}) — press ${alg.key}`}
+                  title={`${alg.name} (${alg.moves.join(' ')}) — press ${slot}`}
                   className={`p-2 rounded-xl border text-left transition flex flex-col gap-0.5 active:scale-95 ${
                     isCenter
                       ? 'bg-amber-500/8 hover:bg-amber-500/18 border-amber-500/30'
@@ -527,7 +537,7 @@ export function VirtualMovePadPanel() {
                       {alg.name}
                     </span>
                     <kbd className="px-1.5 py-0.5 rounded bg-lab-bg border border-slate-700 font-mono text-[9px] text-cyan-300 shrink-0">
-                      {alg.key}
+                      {slot}
                     </kbd>
                   </div>
                   <span className="text-[9px] font-mono text-slate-400 truncate">
