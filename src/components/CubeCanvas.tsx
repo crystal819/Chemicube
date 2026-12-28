@@ -252,15 +252,21 @@ export function CubeCanvas({
     <Canvas
       dpr={[1, 2]}
       camera={{ position: compact ? [4.9, 4.0, 5.2] : [5.6, 4.4, 6.2], fov: 36 }}
-      gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+      gl={{
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance',
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 0.9,
+      }}
     >
-      {/* Soft, glare-free studio lighting so element text stays crisp at all rotation angles */}
-      <ambientLight intensity={0.82} />
-      <hemisphereLight args={['#f1f5f9', '#1e293b', 0.45]} />
-      <directionalLight position={[7, 9, 8]} intensity={0.62} color="#f8fafc" />
-      <directionalLight position={[-7, -5, -6]} intensity={0.34} color="#cbd5e1" />
+      {/* Ultra-soft, glare-free studio lighting so element text stays crisp at all rotation angles */}
+      <ambientLight intensity={1.08} />
+      <hemisphereLight args={['#f1f5f9', '#1e293b', 0.36]} />
+      <directionalLight position={[7, 9, 8]} intensity={0.28} color="#f8fafc" />
+      <directionalLight position={[-7, -5, -6]} intensity={0.18} color="#cbd5e1" />
 
-      <Environment preset="studio" environmentIntensity={0.2} />
+      <Environment preset="studio" environmentIntensity={0.05} />
 
       {!compact && interactive && (
         <CameraOrientationRig

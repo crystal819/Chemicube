@@ -289,14 +289,13 @@ export function ProceduralCube({
   const sharedCoreGeom = useMemo(() => new THREE.SphereGeometry(1.42, 24, 24), []);
   const sharedBodyMat = useMemo(
     () =>
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: edition.bodyColor,
-        roughness: Math.max(0.42, edition.roughness + 0.24),
-        metalness: 0.04,
-        clearcoat: 0.08,
-        clearcoatRoughness: 0.55,
+        roughness: 0.8,
+        metalness: 0.02,
+        envMapIntensity: 0.08,
       }),
-    [edition.bodyColor, edition.roughness]
+    [edition.bodyColor]
   );
 
   useEffect(() => {
@@ -541,13 +540,11 @@ export function ProceduralCube({
                 quaternion={st.quaternion}
                 onPointerDown={(e) => handleStickerPointerDown(e, cubie.pos, st.face)}
               >
-                <meshPhysicalMaterial
+                <meshStandardMaterial
                   map={tex}
-                  roughness={Math.max(0.48, edition.roughness + 0.22)}
+                  roughness={0.94}
                   metalness={0.0}
-                  clearcoat={Math.min(0.12, edition.clearcoat * 0.25)}
-                  clearcoatRoughness={0.62}
-                  envMapIntensity={0.45}
+                  envMapIntensity={0.04}
                 />
               </mesh>
             );

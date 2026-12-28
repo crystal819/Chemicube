@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BookmarkPlus,
+  Check,
   CheckCircle2,
   Compass,
   Hand,
@@ -95,10 +97,21 @@ export function VirtualMovePadPanel() {
   const algKeybinds = useCubeStore((s) => s.algKeybinds);
   const actionKeybinds = useCubeStore((s) => s.actionKeybinds);
   const setMode = useCubeStore((s) => s.setMode);
+  const account = useCubeStore((s) => s.account);
+  const activateLoadout = useCubeStore((s) => s.activateLoadout);
+  const saveCurrentSolve = useCubeStore((s) => s.saveCurrentSolve);
+  const saveCurrentScramble = useCubeStore((s) => s.saveCurrentScramble);
 
   const edition = EDITION_BY_ID[editionId];
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const isCasual = playTier === 'casual';
+
+  const triggerSave = (kind: 'solve' | 'scramble') => {
+    const res = kind === 'solve' ? saveCurrentSolve() : saveCurrentScramble();
+    setSaveFeedback(res.ok ? (kind === 'solve' ? 'Solve saved!' : 'Scramble saved!') : res.error);
+    window.setTimeout(() => setSaveFeedback(null), 2200);
+  };
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -214,6 +227,43 @@ export function VirtualMovePadPanel() {
             <Wand2 className="w-3.5 h-3.5" />
             Solve Current State
           </button>
+        )}
+
+        {/* Save Solve / Scramble actions */}
+        <div className="mt-2 pt-2 border-t border-lab-border/70 flex items-center justify-between gap-1.5">
+          {account ? (
+            <>
+              <button
+                onClick={() => triggerSave('solve')}
+                disabled={manualHistory.length === 0}
+                className="flex-1 py-1.5 px-2 rounded-lg bg-lab-bg hover:bg-lab-panelLight border border-lab-border text-[10px] font-medium text-emerald-300 flex items-center justify-center gap-1 disabled:opacity-35 transition"
+                title="Save current practice solve to your account"
+              >
+                <BookmarkPlus className="w-3 h-3" />
+                Save Solve
+              </button>
+              <button
+                onClick={() => triggerSave('scramble')}
+                className="flex-1 py-1.5 px-2 rounded-lg bg-lab-bg hover:bg-lab-panelLight border border-lab-border text-[10px] font-medium text-amber-300 flex items-center justify-center gap-1 transition"
+                title="Save current cube state / scramble to your account"
+              >
+                <BookmarkPlus className="w-3 h-3" />
+                Save Scramble
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={() => setMode('settings')}
+              className="w-full py-1 text-[10px] text-slate-400 hover:text-cyan-300 transition text-center"
+            >
+              Sign in in Settings to save solves &amp; scrambles
+            </button>
+          )}
+        </div>
+        {saveFeedback && (
+          <div className="mt-1.5 text-[10px] font-mono text-emerald-300 flex items-center justify-center gap-1">
+            <Check className="w-3 h-3" /> {saveFeedback}
+          </div>
         )}
       </div>
 
@@ -499,17 +549,33 @@ export function VirtualMovePadPanel() {
       {/* CASUAL ONLY: Number-Keybind Algorithm Macros (1–9, 0) */}
       {isCasual && (
         <div className="rounded-2xl p-3 bg-lab-panel border border-lab-border flex flex-col gap-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-semibold tracking-[0.12em] uppercase text-slate-300 flex items-center gap-1.5">
               <Zap className="w-3.5 h-3.5 text-amber-300" />
-              Algorithm Hotkeys (1–0)
+              Algs (1–0)
             </span>
-            <button
-              onClick={() => setMode('settings')}
-              className="text-[9px] font-mono text-cyan-300 hover:text-cyan-200 transition"
-            >
-              Customize →
-            </button>
+            <div className="flex items-center gap-1.5">
+              {account && account.keybindLoadouts.length > 0 && (
+                <select
+                  value={account.activeLoadoutId}
+                  onChange={(e) => activateLoadout(e.target.value)}
+                  className="max-w-[128px] px-1.5 py-0.5 rounded-md bg-lab-bg border border-cyan-400/35 text-[9px] font-mono text-cyan-200 focus:outline-none"
+                  title="Switch active keybind loadout"
+                >
+                  {account.keybindLoadouts.map((lo) => (
+                    <option key={lo.id} value={lo.id}>
+                      {lo.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                onClick={() => setMode('settings')}
+                className="text-[9px] font-mono text-cyan-300 hover:text-cyan-200 transition whitespace-nowrap"
+              >
+                Edit →
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">

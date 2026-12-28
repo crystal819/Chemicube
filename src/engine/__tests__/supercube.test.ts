@@ -1,4 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import {
+  ALGORITHM_BY_ID,
+  ALGORITHM_LIBRARY,
+  ALG_SLOTS,
+  DEFAULT_ALG_KEYBINDS,
+  DEFAULT_ROUX_ALG_KEYBINDS,
+} from '../../data/algorithms';
 import { FACE_NET_PROFILES } from '../../data/profiles';
 import {
   applyMove,
@@ -132,5 +139,65 @@ describe('Chemicube supercube engine & solver', () => {
     const offsets = getCenterOffsets(after, solved);
     expect(offsets[frame.L]).toBe(1);
     expect(offsets[frame.U]).toBe(3);
+  });
+
+  it('validates Roux algorithms and default CFOP/Roux loadout keybind IDs', () => {
+    const solved = createSolvedState(FACE_NET_PROFILES['tiktok-physical']);
+
+    // Every default CFOP and Roux slot must point to a real algorithm in the library
+    for (const slot of ALG_SLOTS) {
+      expect(ALGORITHM_BY_ID[DEFAULT_ALG_KEYBINDS[slot]]).toBeDefined();
+      expect(ALGORITHM_BY_ID[DEFAULT_ROUX_ALG_KEYBINDS[slot]]).toBeDefined();
+    }
+
+    // All library algorithms must parse cleanly
+    const rouxAlgs = ALGORITHM_LIBRARY.filter((a) => a.category === 'Roux');
+    expect(rouxAlgs.length).toBeGreaterThanOrEqual(10);
+    for (const alg of ALGORITHM_LIBRARY) {
+      const parsed = parseAlg(alg.moves.join(' '));
+      expect(parsed.length).toBe(alg.moves.length);
+    }
+
+    // Helper: check that both Roux 1x2x3 side blocks (element IDs) remain intact
+    const preservesRouxBlocks = (state: ReturnType<typeof createSolvedState>) => {
+      const blockStickers: [FaceKey, number][] = [
+        // Left 1x2x3 block
+        ['L', 3], ['L', 4], ['L', 5], ['L', 6], ['L', 7], ['L', 8],
+        ['F', 3], ['F', 6],
+        ['B', 5], ['B', 8],
+        ['D', 0], ['D', 3], ['D', 6],
+        // Right 1x2x3 block
+        ['R', 3], ['R', 4], ['R', 5], ['R', 6], ['R', 7], ['R', 8],
+        ['F', 5], ['F', 8],
+        ['B', 3], ['B', 6],
+        ['D', 2], ['D', 5], ['D', 8],
+      ];
+      return blockStickers.every(
+        ([f, idx]) => state.stickers[f][idx].elementId === solved.stickers[f][idx].elementId
+      );
+    };
+
+    const blockPreservingIds = [
+      'roux-cmll-h',
+      'roux-cmll-pi',
+      'roux-cmll-j',
+      'roux-cmll-anti-niklas',
+      'roux-4c-dots',
+      'roux-4c-cycle',
+    ];
+    for (const id of blockPreservingIds) {
+      const alg = ALGORITHM_BY_ID[id];
+      expect(alg, `Missing alg ${id}`).toBeDefined();
+      const after = applyMoves(solved, parseAlg(alg.moves.join(' ')));
+      expect(preservesRouxBlocks(after), `${id} should preserve Roux 1x2x3 blocks`).toBe(true);
+    }
+
+    // LSE 4c Dots and Swap should preserve all corners as well (M-slice & U2 only)
+    const dots = applyMoves(solved, parseAlg(ALGORITHM_BY_ID['roux-4c-dots'].moves.join(' ')));
+    for (const f of ['U', 'D', 'F', 'B', 'L', 'R'] as FaceKey[]) {
+      for (const ci of [0, 2, 6, 8]) {
+        expect(dots.stickers[f][ci].elementId).toBe(solved.stickers[f][ci].elementId);
+      }
+    }
   });
 });

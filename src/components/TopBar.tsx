@@ -1,4 +1,4 @@
-import { Box, Gamepad2, RotateCcw, Shuffle, Sparkles, Upload } from 'lucide-react';
+import { Box, Gamepad2, RotateCcw, Shuffle, Sparkles, Upload, User } from 'lucide-react';
 import { EDITION_BY_ID } from '../data/profiles';
 import { useCubeStore } from '../store/useCubeStore';
 
@@ -14,6 +14,7 @@ export function TopBar() {
   const resetToSolved = useCubeStore((s) => s.resetToSolved);
   const startPlayFromCurrent = useCubeStore((s) => s.startPlayFromCurrent);
   const workerReady = useCubeStore((s) => s.workerReady);
+  const account = useCubeStore((s) => s.account);
 
   const edition = EDITION_BY_ID[editionId];
 
@@ -134,6 +135,21 @@ export function TopBar() {
         >
           <Upload className="w-3.5 h-3.5 text-cyan-300" />
           Import .glb
+        </button>
+
+        <button
+          onClick={() => setMode('settings')}
+          title={account ? `Signed in as ${account.displayName} (@${account.username})` : 'Guest mode — click to sign in or edit settings'}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition ${
+            account
+              ? 'bg-cyan-500/12 hover:bg-cyan-500/22 border-cyan-400/40 text-cyan-200'
+              : 'bg-lab-panel hover:bg-lab-panelLight border-lab-border text-slate-300'
+          }`}
+        >
+          <User className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline max-w-[96px] truncate">
+            {account ? account.displayName : 'Guest'}
+          </span>
         </button>
       </div>
     </header>

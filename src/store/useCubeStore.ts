@@ -6,6 +6,21 @@ import {
   MoveActionId,
 } from '../data/algorithms';
 import {
+  KeybindLoadout,
+  PublicAccountSummary,
+  SavedEntry,
+  createAccount as createLocalAccount,
+  createSavedEntry,
+  deleteAccountById,
+  exportAccountJson,
+  getActiveSessionAccount,
+  importIntoAccount,
+  makeLoadoutTemplate,
+  signInAccount,
+  signOutAccount,
+  updateAccountData,
+} from './accountService';
+import {
   EDITION_BY_ID,
   EditionId,
   FACE_NET_PROFILES,
@@ -164,6 +179,29 @@ interface CubeStore {
   toggleInvertArrowY: () => void;
   resetKeybinds: () => void;
 
+  // Optional local user accounts, keybind loadouts & saved solves/scrambles
+  account: PublicAccountSummary | null;
+  signUpAccount: (params: {
+    username: string;
+    displayName?: string;
+    password: string;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  signIn: (username: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  signOut: () => void;
+  deleteCurrentAccount: () => void;
+  exportCurrentAccount: () => string | null;
+  importAccountBackup: (rawJson: string) => { ok: true } | { ok: false; error: string };
+  createLoadout: (template: 'cfop' | 'roux' | 'current', name: string) => void;
+  activateLoadout: (id: string) => void;
+  renameLoadout: (id: string, name: string) => void;
+  duplicateLoadout: (id: string) => void;
+  deleteLoadout: (id: string) => void;
+  saveCurrentSolve: (label?: string) => { ok: true; entry: SavedEntry } | { ok: false; error: string };
+  saveCurrentScramble: (label?: string) => { ok: true; entry: SavedEntry } | { ok: false; error: string };
+  renameSavedEntry: (id: string, label: string) => void;
+  deleteSavedEntry: (id: string) => void;
+  loadSavedEntry: (id: string, targetMode: 'solve' | 'play') => void;
+
   // Input editor selection
   selectedSlot: { face: FaceKey; index: number };
   setSelectedSlot: (face: FaceKey, index: number) => void;
@@ -272,7 +310,62 @@ function persistSettings(state: {
   }
 }
 
-const initialSettings = loadSavedSettings();
+const initialAccount = typeof window !== 'undefined' ? getActiveSessionAccount() : null;
+const initialActiveLoadout = initialAccount
+  ? initialAccount.keybindLoadouts.find((l) => l.id === initialAccount.activeLoadoutId) ??
+    initialAccount.keybindLoadouts[0] ??
+    null
+  : null;
+const guestSettings = loadSavedSettings();
+const initialSettings = initialActiveLoadout
+  ? {
+      algKeybinds: { ...DEFAULT_ALG_KEYBINDS, ...initialActiveLoadout.algKeybinds },
+      actionKeybinds: { ...DEFAULT_ACTION_KEYBINDS, ...initialActiveLoadout.actionKeybinds },
+      invertArrowX: !!initialActiveLoadout.invertArrowX,
+      invertArrowY: !!initialActiveLoadout.invertArrowY,
+    }
+  : guestSettings;
+
+function syncKeybindsToAccountOrGuest(
+  account: PublicAccountSummary | null,
+  settings: {
+    algKeybinds: Record<AlgSlotKey, string>;
+    actionKeybinds: Record<MoveActionId, string>;
+    invertArrowX: boolean;
+    invertArrowY: boolean;
+  }
+): PublicAccountSummary | null {
+  if (!account) {
+    persistSettings(settings);
+    return null;
+  }
+  const updated = updateAccountData(account.id, (acc) => {
+    const targetId = acc.activeLoadoutId || acc.keybindLoadouts[0]?.id;
+    const keybindLoadouts: KeybindLoadout[] = acc.keybindLoadouts.map((l) =>
+      l.id === targetId
+        ? {
+            ...l,
+            algKeybinds: { ...settings.algKeybinds },
+            actionKeybinds: { ...settings.actionKeybinds },
+            invertArrowX: settings.invertArrowX,
+            invertArrowY: settings.invertArrowY,
+            updatedAt: Date.now(),
+          }
+        : l
+    );
+    return { ...acc, keybindLoadouts };
+  });
+  return updated ?? account;
+}
+
+function getLoadoutKeybinds(loadout: KeybindLoadout) {
+  return {
+    algKeybinds: { ...DEFAULT_ALG_KEYBINDS, ...loadout.algKeybinds },
+    actionKeybinds: { ...DEFAULT_ACTION_KEYBINDS, ...loadout.actionKeybinds },
+    invertArrowX: !!loadout.invertArrowX,
+    invertArrowY: !!loadout.invertArrowY,
+  };
+}
 
 const defaultEdition = EDITION_BY_ID['tiktok-cosmic'];
 const defaultNet = FACE_NET_PROFILES[defaultEdition.defaultNetId];
@@ -578,56 +671,374 @@ export const useCubeStore = create<CubeStore>((set, get) => ({
   setAlgKeybind: (slot, algId) =>
     set((s) => {
       const algKeybinds = { ...s.algKeybinds, [slot]: algId };
-      persistSettings({
+      const account = syncKeybindsToAccountOrGuest(s.account, {
         algKeybinds,
         actionKeybinds: s.actionKeybinds,
         invertArrowX: s.invertArrowX,
         invertArrowY: s.invertArrowY,
       });
-      return { algKeybinds };
+      return { algKeybinds, account };
     }),
   setActionKeybind: (action, key) =>
     set((s) => {
       const actionKeybinds = { ...s.actionKeybinds, [action]: key };
-      persistSettings({
+      const account = syncKeybindsToAccountOrGuest(s.account, {
         algKeybinds: s.algKeybinds,
         actionKeybinds,
         invertArrowX: s.invertArrowX,
         invertArrowY: s.invertArrowY,
       });
-      return { actionKeybinds };
+      return { actionKeybinds, account };
     }),
   toggleInvertArrowX: () =>
     set((s) => {
       const invertArrowX = !s.invertArrowX;
-      persistSettings({
+      const account = syncKeybindsToAccountOrGuest(s.account, {
         algKeybinds: s.algKeybinds,
         actionKeybinds: s.actionKeybinds,
         invertArrowX,
         invertArrowY: s.invertArrowY,
       });
-      return { invertArrowX };
+      return { invertArrowX, account };
     }),
   toggleInvertArrowY: () =>
     set((s) => {
       const invertArrowY = !s.invertArrowY;
-      persistSettings({
+      const account = syncKeybindsToAccountOrGuest(s.account, {
+        algKeybinds: s.algKeybinds,
+        actionKeybinds: s.actionKeybinds,
+        invertArrowX: s.invertArrowX,
+        invertArrowY,
+      });
+      return { invertArrowY, account };
+    }),
+  resetKeybinds: () =>
+    set((s) => {
+      const next = {
+        algKeybinds: { ...DEFAULT_ALG_KEYBINDS },
+        actionKeybinds: { ...DEFAULT_ACTION_KEYBINDS },
+        invertArrowX: false,
+        invertArrowY: false,
+      };
+      const account = syncKeybindsToAccountOrGuest(s.account, next);
+      return { ...next, account };
+    }),
+
+  account: initialAccount,
+  signUpAccount: async ({ username, displayName, password }) => {
+    const s = get();
+    const res = await createLocalAccount({
+      username,
+      displayName,
+      password,
+      seedCurrent: {
         algKeybinds: s.algKeybinds,
         actionKeybinds: s.actionKeybinds,
         invertArrowX: s.invertArrowX,
         invertArrowY: s.invertArrowY,
-      });
-      return { invertArrowY };
-    }),
-  resetKeybinds: () => {
-    const next = {
-      algKeybinds: { ...DEFAULT_ALG_KEYBINDS },
-      actionKeybinds: { ...DEFAULT_ACTION_KEYBINDS },
-      invertArrowX: false,
-      invertArrowY: false,
-    };
-    persistSettings(next);
-    set(next);
+      },
+    });
+    if (!res.ok) return res;
+    const active =
+      res.account.keybindLoadouts.find((l) => l.id === res.account.activeLoadoutId) ??
+      res.account.keybindLoadouts[0];
+    set({
+      account: res.account,
+      ...(active ? getLoadoutKeybinds(active) : {}),
+    });
+    return { ok: true };
+  },
+  signIn: async (username, password) => {
+    const res = await signInAccount(username, password);
+    if (!res.ok) return res;
+    const active =
+      res.account.keybindLoadouts.find((l) => l.id === res.account.activeLoadoutId) ??
+      res.account.keybindLoadouts[0];
+    set({
+      account: res.account,
+      ...(active ? getLoadoutKeybinds(active) : {}),
+    });
+    return { ok: true };
+  },
+  signOut: () => {
+    signOutAccount();
+    const restored = loadSavedSettings();
+    set({
+      account: null,
+      ...restored,
+    });
+  },
+  deleteCurrentAccount: () => {
+    const acc = get().account;
+    if (!acc) return;
+    deleteAccountById(acc.id);
+    const restored = loadSavedSettings();
+    set({
+      account: null,
+      ...restored,
+    });
+  },
+  exportCurrentAccount: () => {
+    const acc = get().account;
+    if (!acc) return null;
+    return exportAccountJson(acc);
+  },
+  importAccountBackup: (rawJson) => {
+    const acc = get().account;
+    if (!acc) return { ok: false, error: 'Sign in first to import a backup.' };
+    const res = importIntoAccount(acc.id, rawJson);
+    if (!res.ok) return res;
+    const active =
+      res.account.keybindLoadouts.find((l) => l.id === res.account.activeLoadoutId) ??
+      res.account.keybindLoadouts[0];
+    set({
+      account: res.account,
+      ...(active ? getLoadoutKeybinds(active) : {}),
+    });
+    return { ok: true };
+  },
+  createLoadout: (template, name) => {
+    const s = get();
+    if (!s.account) return;
+    const trimmed =
+      name.trim() ||
+      (template === 'roux'
+        ? 'Roux Loadout'
+        : template === 'cfop'
+        ? 'CFOP Loadout'
+        : 'Custom Loadout');
+    const newLoadout = makeLoadoutTemplate(template, trimmed, {
+      algKeybinds: s.algKeybinds,
+      actionKeybinds: s.actionKeybinds,
+      invertArrowX: s.invertArrowX,
+      invertArrowY: s.invertArrowY,
+    });
+    const updated = updateAccountData(s.account.id, (acc) => ({
+      ...acc,
+      activeLoadoutId: newLoadout.id,
+      keybindLoadouts: [...acc.keybindLoadouts, newLoadout],
+    }));
+    if (!updated) return;
+    set({
+      account: updated,
+      ...getLoadoutKeybinds(newLoadout),
+    });
+  },
+  activateLoadout: (id) => {
+    const acc = get().account;
+    if (!acc) return;
+    const target = acc.keybindLoadouts.find((l) => l.id === id);
+    if (!target) return;
+    const updated = updateAccountData(acc.id, (a) => ({
+      ...a,
+      activeLoadoutId: id,
+    }));
+    if (!updated) return;
+    set({
+      account: updated,
+      ...getLoadoutKeybinds(target),
+    });
+  },
+  renameLoadout: (id, name) => {
+    const acc = get().account;
+    const trimmed = name.trim();
+    if (!acc || !trimmed) return;
+    const updated = updateAccountData(acc.id, (a) => ({
+      ...a,
+      keybindLoadouts: a.keybindLoadouts.map((l) =>
+        l.id === id ? { ...l, name: trimmed, updatedAt: Date.now() } : l
+      ),
+    }));
+    if (updated) set({ account: updated });
+  },
+  duplicateLoadout: (id) => {
+    const acc = get().account;
+    if (!acc) return;
+    const src = acc.keybindLoadouts.find((l) => l.id === id);
+    if (!src) return;
+    const copy = makeLoadoutTemplate('current', `${src.name} (Copy)`, {
+      algKeybinds: src.algKeybinds,
+      actionKeybinds: src.actionKeybinds,
+      invertArrowX: src.invertArrowX,
+      invertArrowY: src.invertArrowY,
+    });
+    copy.methodTag = src.methodTag;
+    const updated = updateAccountData(acc.id, (a) => ({
+      ...a,
+      activeLoadoutId: copy.id,
+      keybindLoadouts: [...a.keybindLoadouts, copy],
+    }));
+    if (!updated) return;
+    set({
+      account: updated,
+      ...getLoadoutKeybinds(copy),
+    });
+  },
+  deleteLoadout: (id) => {
+    const acc = get().account;
+    if (!acc || acc.keybindLoadouts.length <= 1) return;
+    const updated = updateAccountData(acc.id, (a) => {
+      const remaining = a.keybindLoadouts.filter((l) => l.id !== id);
+      const activeLoadoutId =
+        a.activeLoadoutId === id ? remaining[0].id : a.activeLoadoutId;
+      return { ...a, keybindLoadouts: remaining, activeLoadoutId };
+    });
+    if (!updated) return;
+    const active =
+      updated.keybindLoadouts.find((l) => l.id === updated.activeLoadoutId) ??
+      updated.keybindLoadouts[0];
+    set({
+      account: updated,
+      ...(active ? getLoadoutKeybinds(active) : {}),
+    });
+  },
+  saveCurrentSolve: (label) => {
+    const s = get();
+    if (!s.account) return { ok: false, error: 'Sign in inside Settings to save solves.' };
+
+    const isPlay = s.mode === 'play';
+    let moves: MoveToken[] = [];
+    let initialState: CubeState;
+    let timeMs: number | undefined;
+
+    if (isPlay) {
+      moves = [...s.manualHistory];
+      if (moves.length === 0) {
+        return { ok: false, error: 'Make at least one move before saving a solve.' };
+      }
+      initialState = applyMoves(s.displayState, invertAlg(moves));
+      timeMs =
+        s.timerRunning && s.timerStartedAt !== null
+          ? Math.max(0, Date.now() - s.timerStartedAt)
+          : s.timerElapsedMs;
+    } else if (s.solution) {
+      moves = [...s.solution.moves];
+      initialState = cloneCubeState(s.inputState);
+      timeMs = s.solution.solveTimeMs;
+    } else {
+      return { ok: false, error: 'No active solve to save yet.' };
+    }
+
+    const defaultLabel = isPlay
+      ? `${isSupercubeSolved(s.displayState, s.solvedState) ? 'Solve' : 'Practice Run'} (${moves.length}m)`
+      : `Solver Path (${moves.length}m)`;
+
+    const entry = createSavedEntry({
+      type: 'solve',
+      label: label?.trim() || defaultLabel,
+      editionId: s.editionId,
+      netProfileId: s.netProfile.id,
+      sourceMode: isPlay ? 'play' : 'solve',
+      playTier: isPlay ? s.playTier : undefined,
+      baseFace: isPlay ? s.playBaseFace : null,
+      timeMs,
+      moveCount: moves.length,
+      moves,
+      initialState,
+    });
+
+    const updated = updateAccountData(s.account.id, (a) => ({
+      ...a,
+      savedEntries: [entry, ...a.savedEntries],
+    }));
+    if (!updated) return { ok: false, error: 'Failed to save solve.' };
+    set({ account: updated });
+    return { ok: true, entry };
+  },
+  saveCurrentScramble: (label) => {
+    const s = get();
+    if (!s.account) return { ok: false, error: 'Sign in inside Settings to save scrambles.' };
+    const isPlay = s.mode === 'play';
+    const initialState = cloneCubeState(isPlay ? s.displayState : s.inputState);
+    const moves = [...s.lastScramble];
+    const entry = createSavedEntry({
+      type: 'scramble',
+      label:
+        label?.trim() ||
+        (moves.length > 0 ? `Scramble (${moves.length}m)` : 'Saved Cube State'),
+      editionId: s.editionId,
+      netProfileId: s.netProfile.id,
+      sourceMode: isPlay ? 'play' : 'solve',
+      baseFace: isPlay ? s.playBaseFace : null,
+      moveCount: moves.length,
+      moves,
+      initialState,
+    });
+    const updated = updateAccountData(s.account.id, (a) => ({
+      ...a,
+      savedEntries: [entry, ...a.savedEntries],
+    }));
+    if (!updated) return { ok: false, error: 'Failed to save scramble.' };
+    set({ account: updated });
+    return { ok: true, entry };
+  },
+  renameSavedEntry: (id, label) => {
+    const acc = get().account;
+    const trimmed = label.trim();
+    if (!acc || !trimmed) return;
+    const updated = updateAccountData(acc.id, (a) => ({
+      ...a,
+      savedEntries: a.savedEntries.map((e) => (e.id === id ? { ...e, label: trimmed } : e)),
+    }));
+    if (updated) set({ account: updated });
+  },
+  deleteSavedEntry: (id) => {
+    const acc = get().account;
+    if (!acc) return;
+    const updated = updateAccountData(acc.id, (a) => ({
+      ...a,
+      savedEntries: a.savedEntries.filter((e) => e.id !== id),
+    }));
+    if (updated) set({ account: updated });
+  },
+  loadSavedEntry: (id, targetMode) => {
+    const s = get();
+    if (!s.account) return;
+    const entry = s.account.savedEntries.find((e) => e.id === id);
+    if (!entry) return;
+
+    const netKey =
+      entry.netProfileId === 'aliexpress-render' || entry.netProfileId === 'tiktok-physical'
+        ? entry.netProfileId
+        : EDITION_BY_ID[entry.editionId]?.defaultNetId ?? 'tiktok-physical';
+    const net = structuredClone(FACE_NET_PROFILES[netKey]);
+    const solved = createSolvedState(net);
+    const loadedState = cloneCubeState(entry.initialState);
+    const validation = validateCubeState(loadedState, solved);
+
+    set({
+      mode: targetMode,
+      editionId: EDITION_BY_ID[entry.editionId] ? entry.editionId : s.editionId,
+      netProfile: net,
+      solvedState: solved,
+      inputState: loadedState,
+      displayState: cloneCubeState(loadedState),
+      validation,
+      lastScramble: entry.type === 'scramble' ? [...entry.moves] : [],
+      solution: null,
+      historyStates: [cloneCubeState(loadedState)],
+      stepIndex: 0,
+      isPlaying: false,
+      pendingAnimation: null,
+      solveError: null,
+      manualQueue: [],
+      manualHistory: [],
+      manualRedoStack: [],
+      manualMoveCount: 0,
+      timerRunning: false,
+      timerStartedAt: null,
+      timerElapsedMs: 0,
+      manualSolvedBanner: false,
+      hintMoves: [],
+      hintTotalRemaining: 0,
+      hintStage1Remaining: 0,
+      hintError: null,
+      ...(targetMode === 'play' && entry.baseFace !== undefined ? { playBaseFace: entry.baseFace } : {}),
+    });
+
+    if (targetMode === 'solve' && validation.valid) {
+      get().solveCurrent(loadedState, true);
+    }
   },
 
   selectedSlot: { face: 'F', index: 4 },

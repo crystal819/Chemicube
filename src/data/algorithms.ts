@@ -1,4 +1,4 @@
-export type AlgCategory = 'Trigger / F2L' | 'OLL' | 'PLL' | 'Center';
+export type AlgCategory = 'Trigger / F2L' | 'OLL' | 'PLL' | 'Roux' | 'Center';
 
 export interface QuickAlgorithm {
   id: string;
@@ -176,6 +176,99 @@ export const ALGORITHM_LIBRARY: QuickAlgorithm[] = [
     description: 'Beginner 3-corner cycle keeping front-right fixed.',
   },
 
+  // Roux (CMLL, Second Block & LSE / M-Slice)
+  {
+    id: 'roux-sb-insert-br',
+    name: 'SB Back-Right Insert',
+    category: 'Roux',
+    moves: ["R'", "U'", 'R'],
+    description: 'Insert a paired Roux Second Block piece into the back-right slot.',
+  },
+  {
+    id: 'roux-sb-insert-fr',
+    name: 'SB Front-Right Insert',
+    category: 'Roux',
+    moves: ["U'", 'R', 'U', "R'"],
+    description: 'Insert a paired Roux Second Block piece into the front-right slot.',
+  },
+  {
+    id: 'roux-cmll-h',
+    name: 'CMLL H (Double Antisune)',
+    category: 'Roux',
+    moves: ['R', 'U2', "R'", "U'", 'R', 'U', "R'", "U'", 'R', "U'", "R'"],
+    description: '2-gen H-case CMLL preserving left & right 1×2×3 blocks.',
+  },
+  {
+    id: 'roux-cmll-pi',
+    name: 'CMLL Pi (2-Gen)',
+    category: 'Roux',
+    moves: ['R', 'U2', 'R2', "U'", 'R2', "U'", 'R2', 'U2', 'R'],
+    description: 'Preserves both Roux side blocks while orienting Pi corners.',
+  },
+  {
+    id: 'roux-cmll-j',
+    name: 'CMLL Adj. Swap (J-style)',
+    category: 'Roux',
+    moves: ['R', 'U', "R'", "F'", 'R', 'U', "R'", "U'", "R'", 'F', 'R2', "U'", "R'"],
+    description: 'Swaps two adjacent right-side CMLL corners.',
+  },
+  {
+    id: 'roux-cmll-anti-niklas',
+    name: 'CMLL Anti-Niklas',
+    category: 'Roux',
+    moves: ['R', "U'", "L'", 'U', "R'", "U'", 'L'],
+    description: 'Short 7-move corner cycle preserving bottom blocks.',
+  },
+  {
+    id: 'roux-eo-4bad',
+    name: 'LSE EO Trigger (M′ U M′)',
+    category: 'Roux',
+    moves: ["M'", 'U', "M'"],
+    description: 'Core Roux 4a edge-orientation trigger (arrow / 4-bad setup).',
+  },
+  {
+    id: 'roux-eo-m-u-mp',
+    name: 'LSE EO Trigger (M U M′)',
+    category: 'Roux',
+    moves: ['M', 'U', "M'"],
+    description: 'Forward M-slice edge-orientation & LR setup trigger.',
+  },
+  {
+    id: 'roux-eo-6bad',
+    name: 'LSE EO (2-Adj / 4-Cycle)',
+    category: 'Roux',
+    moves: ["M'", 'U', "M'", 'U2', "M'", 'U', "M'"],
+    description: 'Standard Roux 4a sequence to transition bad edges to arrow.',
+  },
+  {
+    id: 'roux-eo-alt',
+    name: 'LSE EO (M′ U′ M)',
+    category: 'Roux',
+    moves: ["M'", "U'", 'M'],
+    description: 'Quick 3-move M-slice flip preserving side blocks.',
+  },
+  {
+    id: 'roux-4b-lr',
+    name: 'LSE 4b Insert (M′ U2 M)',
+    category: 'Roux',
+    moves: ["M'", 'U2', 'M'],
+    description: 'Cycle UF/UB/DF/DB while keeping UL/UR paired on U.',
+  },
+  {
+    id: 'roux-4c-dots',
+    name: 'LSE 4c Dots (M2 U2 M2 U2)',
+    category: 'Roux',
+    moves: ['M2', 'U2', 'M2', 'U2'],
+    description: 'Pure M-slice opposite edge swap finish (preserves blocks).',
+  },
+  {
+    id: 'roux-4c-cycle',
+    name: 'LSE 4c Swap (M′ U2 M2 U2 M′)',
+    category: 'Roux',
+    moves: ["M'", 'U2', 'M2', 'U2', "M'"],
+    description: 'Classic Roux 4c final permutation of M-slice edges.',
+  },
+
   // Center Orientation (Chemicube Essentials)
   {
     id: 'ctr-lcw-uccw',
@@ -237,6 +330,19 @@ export const DEFAULT_ALG_KEYBINDS: Record<AlgSlotKey, string> = {
   '7': 'pll-ub',
   '8': 'ctr-lcw-uccw',
   '9': 'ctr-adj-180',
+  '0': 'ctr-u-180',
+};
+
+export const DEFAULT_ROUX_ALG_KEYBINDS: Record<AlgSlotKey, string> = {
+  '1': 'roux-sb-insert-br',
+  '2': 'roux-sb-insert-fr',
+  '3': 'roux-cmll-h',
+  '4': 'roux-cmll-pi',
+  '5': 'roux-cmll-j',
+  '6': 'roux-eo-4bad',
+  '7': 'roux-eo-6bad',
+  '8': 'roux-4b-lr',
+  '9': 'roux-4c-cycle',
   '0': 'ctr-u-180',
 };
 

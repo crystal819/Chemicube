@@ -1,5 +1,13 @@
-import { useMemo } from 'react';
-import { AlertTriangle, CheckCircle2, Copy, Loader2, RotateCw } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  BookmarkPlus,
+  Check,
+  CheckCircle2,
+  Copy,
+  Loader2,
+  RotateCw,
+} from 'lucide-react';
 import { ELEMENT_BY_ID } from '../data/elements';
 import {
   describeMove,
@@ -20,6 +28,16 @@ export function RightSolverPanel() {
   const jumpToStep = useCubeStore((s) => s.jumpToStep);
   const validation = useCubeStore((s) => s.validation);
   const workerReady = useCubeStore((s) => s.workerReady);
+  const account = useCubeStore((s) => s.account);
+  const saveCurrentSolve = useCubeStore((s) => s.saveCurrentSolve);
+  const saveCurrentScramble = useCubeStore((s) => s.saveCurrentScramble);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  const handleSave = (kind: 'solve' | 'scramble') => {
+    const res = kind === 'solve' ? saveCurrentSolve() : saveCurrentScramble();
+    setSavedNotice(res.ok ? (kind === 'solve' ? 'Solve saved!' : 'Scramble saved!') : res.error);
+    window.setTimeout(() => setSavedNotice(null), 2200);
+  };
 
   const offsets = useMemo(
     () => getCenterOffsets(displayState, solvedState),
@@ -192,21 +210,50 @@ export function RightSolverPanel() {
 
       {/* 3. SOLUTION MOVE SEQUENCE (Dual-Track Stage 1 & Stage 2) */}
       <div className="rounded-2xl p-3.5 bg-lab-panel border border-lab-border flex-1 min-h-0 flex flex-col">
-        <div className="flex items-center justify-between mb-2.5">
+        <div className="flex items-center justify-between gap-2 mb-2.5">
           <span className="text-[11px] font-semibold tracking-[0.12em] text-slate-400 uppercase">
             Solution {solution ? `(${solution.moves.length} moves)` : ''}
           </span>
-          {solution && solution.moves.length > 0 && (
-            <button
-              onClick={handleCopyMoves}
-              className="flex items-center gap-1 text-[10px] text-slate-400 hover:text-cyan-300 transition"
-              title="Copy move sequence"
-            >
-              <Copy className="w-3 h-3" />
-              Copy
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {account && (
+              <>
+                <button
+                  onClick={() => handleSave('scramble')}
+                  className="flex items-center gap-1 text-[10px] text-amber-300/90 hover:text-amber-200 transition"
+                  title="Save current scramble to account"
+                >
+                  <BookmarkPlus className="w-3 h-3" />
+                  Scramble
+                </button>
+                {solution && (
+                  <button
+                    onClick={() => handleSave('solve')}
+                    className="flex items-center gap-1 text-[10px] text-emerald-300/90 hover:text-emerald-200 transition"
+                    title="Save current solve path to account"
+                  >
+                    <BookmarkPlus className="w-3 h-3" />
+                    Solve
+                  </button>
+                )}
+              </>
+            )}
+            {solution && solution.moves.length > 0 && (
+              <button
+                onClick={handleCopyMoves}
+                className="flex items-center gap-1 text-[10px] text-slate-400 hover:text-cyan-300 transition"
+                title="Copy move sequence"
+              >
+                <Copy className="w-3 h-3" />
+                Copy
+              </button>
+            )}
+          </div>
         </div>
+        {savedNotice && (
+          <div className="mb-2 text-[10px] font-mono text-emerald-300 flex items-center gap-1">
+            <Check className="w-3 h-3" /> {savedNotice}
+          </div>
+        )}
 
         {!solution ? (
           <p className="text-xs text-slate-500 py-4 text-center">No active solution yet.</p>
